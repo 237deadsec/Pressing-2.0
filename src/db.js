@@ -257,18 +257,17 @@ async function initDB() {
       AND pg_get_userbyid(c.relowner) = current_user AND c.relname = ANY($1)`, [APP_TABLES]);
   for (const { relname } of noRls) await q(`ALTER TABLE ${relname} ENABLE ROW LEVEL SECURITY`);
 
-  // Impression (P4.3) : jusqu'ici un seul format servait au bon ET à la
-  // facture (A6 par défaut). Désormais le bon a son propre format (A6) et la
-  // facture passe en A4. Bascule faite une seule fois, au premier démarrage de
-  // cette version (avant que print_layout n'existe) ; un choix fait ensuite
-  // dans les paramètres n'est plus jamais touché.
+  // Impression (P4.3) : l'A6 n'est plus proposé (formats : A4, A5, ticket
+  // 80 mm). La facture, jusqu'ici en A6 par défaut, passe en A4 ; le bon a
+  // désormais son propre format (A5). Fait une seule fois, au premier
+  // démarrage de cette version (avant que print_layout n'existe).
   if (!(await q1("SELECT 1 FROM settings WHERE key='print_layout'"))) {
-    await q("UPDATE settings SET value='A4' WHERE key='invoice_format' AND value='A6'");
+    await q("UPDATE settings SET value='A4' WHERE key='invoice_format' AND value NOT IN ('A4','A5','T80')");
     await q("INSERT INTO settings(key,value) VALUES('print_layout',$1) ON CONFLICT(key) DO NOTHING",
       [JSON.stringify(DEFAULT_LAYOUT)]);
   }
 
-  const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'(+237) 696 52 86 10 / 672 38 08 03', shop_niu:'',
+  const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'(+237) 696 52 86 10 / 672 38 08 03', shop_niu:'', shop_rccm:'', shop_email:'',
     kilo_price:'700', default_delay:'2', invoice_seq:'1', order_seq:'0',
     max_discount_percent:'100',
     invoice_format:'A4', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };

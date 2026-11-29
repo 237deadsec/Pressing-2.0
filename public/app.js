@@ -182,6 +182,11 @@ let PAGES = [{
     label: "Rapports",
     perm: "reports.view"
 }, {
+    id: "print",
+    icon: "🖨️",
+    label: "Impression",
+    perm: "settings.manage"
+}, {
     id: "settings",
     icon: "⚙️",
     label: "Paramètres",
@@ -212,7 +217,7 @@ function nav(e) {
     currentPage = e, $$(".page").forEach(t => t.classList.remove("active"));
     window.scrollTo(0, 0);
     var t = $("p-" + e);
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices()
 }
 
 function toggleSidebar() {
@@ -401,7 +406,9 @@ function showReceipt(t, e, opts) {
     if (isBon && t.phone && (t.portal_url || t.track_token)) {
         // Espace client : lien personnel permanent s'il existe, sinon le suivi de cette commande.
         const link = t.portal_url || location.origin + "/suivi/" + t.track_token;
-        const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\nSuivez l'avancement ici :\n${link}\n\nMerci pour votre confiance !`);
+        const intro = t.portal_url ? "Suivez toutes vos commandes dans votre espace client :" : "Suivez l'avancement ici :";
+        const keep = t.portal_url && t.portal_link_new ? "\nGardez ce lien : il reste valable pour vos prochains dépôts.\n" : "";
+        const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\n${intro}\n${link}\n${keep}\nMerci pour votre confiance !`);
         wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff">💬 Envoyer sur WhatsApp</a>`;
     }
     const L = PRINT.layoutOf(S);
@@ -1034,9 +1041,7 @@ async function showPriceHistory(id) {
 /* ══════ SECTION 12 : PARAMÈTRES ═════════════════════════════════ */
 
 function loadSettings() {
-    $("s-name").value = S.shop_name || "", $("s-addr").value = S.shop_address || "", $("s-phone").value = S.shop_phone || "", $("s-niu").value = S.shop_niu || "", $("s-kilo").value = S.kilo_price || 700, $("s-delay").value = S.default_delay || 2, $("s-maxdisc").value = S.max_discount_percent ?? 100, $("s-invoice-fmt").value = S.invoice_format || "A4", $("s-invoice-header").value = S.invoice_header || "", $("s-invoice-footer").value = S.invoice_footer || "Merci de votre confiance !", S.invoice_logo ? $("s-logo-preview").innerHTML = `<img src="${esc(S.invoice_logo)}" style="max-height:60px;max-width:160px">` : $("s-logo-preview").innerHTML = '<span style="color:var(--txt2);font-size:.85rem">Aucun logo</span>';
-    // Après le remplissage des champs : l'aperçu lit le nom, l'adresse, l'en-tête…
-    loadPrintLayoutForm()
+    $("s-name").value = S.shop_name || "", $("s-addr").value = S.shop_address || "", $("s-phone").value = S.shop_phone || "", $("s-niu").value = S.shop_niu || "", $("s-kilo").value = S.kilo_price || 700, $("s-delay").value = S.default_delay || 2, $("s-maxdisc").value = S.max_discount_percent ?? 100
 }
 
 async function saveSettings() {
@@ -1050,15 +1055,18 @@ async function saveSettings() {
                 shop_niu: $("s-niu").value,
                 kilo_price: $("s-kilo").value,
                 default_delay: $("s-delay").value,
-                max_discount_percent: $("s-maxdisc").value,
-                invoice_format: $("s-invoice-fmt").value,
-                invoice_header: $("s-invoice-header").value,
-                invoice_footer: $("s-invoice-footer").value
+                max_discount_percent: $("s-maxdisc").value
             })
         }), $("shop-title").textContent = S.shop_name, document.title = S.shop_name, toast("Paramètres enregistrés", "ok")
     } catch (t) {
         toast(t.message, "err")
     }
+}
+
+function showLogoPreview() {
+    $("s-logo-preview").innerHTML = S.invoice_logo
+        ? `<img src="${esc(S.invoice_logo)}" alt="Logo" style="max-height:60px;max-width:160px">`
+        : '<span style="color:var(--txt2);font-size:.85rem">Aucun logo</span>';
 }
 
 function previewLogo(t) {
@@ -1076,7 +1084,7 @@ function previewLogo(t) {
                         body: JSON.stringify({
                             logo: t
                         })
-                    }), S.invoice_logo = t, toast("Logo enregistré", "ok")
+                    }), S.invoice_logo = t, renderLayoutPreview(), toast("Logo enregistré", "ok")
                 } catch (t) {
                     toast(t.message, "err")
                 }
@@ -1088,7 +1096,7 @@ async function removeLogo() {
     try {
         await api("/api/settings/logo", {
             method: "DELETE"
-        }), S.invoice_logo = "", $("s-logo-preview").innerHTML = '<span style="color:var(--txt2);font-size:.85rem">Aucun logo</span>', $("s-logo-file").value = "", toast("Logo supprimé", "ok")
+        }), S.invoice_logo = "", showLogoPreview(), $("s-logo-file").value = "", renderLayoutPreview(), toast("Logo supprimé", "ok")
     } catch (t) {
         toast(t.message, "err")
     }
@@ -1563,21 +1571,28 @@ async function showRecapDialog(clientId, from, to) {
     }
 }
 
-/* ── Paramètres : mise en page des impressions ── */
-const PL_CHECKS = ["show_logo", "show_address", "show_phone", "show_niu", "show_header_text", "show_items_on_bon",
-    "show_payments", "show_tracking", "show_amount_words", "show_signatures", "auto_print_bon"];
+/* ── Page « Impression » : identité imprimée, modèle et mise en page ── */
+const PL_CHECKS = ["show_logo", "show_address", "show_phone", "show_email", "show_niu", "show_rccm", "show_header_text",
+    "show_items_on_bon", "show_tracking", "show_payments", "show_amount_words", "show_signatures", "auto_print_bon"];
 const PL_VALUES = ["bon_format", "bon_orientation", "invoice_orientation", "margin_top_mm", "margin_side_mm",
-    "font_size_pt", "font_family", "title_bon", "title_invoice", "bon_note", "conditions"];
+    "font_size_pt", "font_family", "accent_color", "title_bon", "title_invoice", "bon_note", "conditions"];
+// Champs d'identité : id à l'écran → clé des paramètres.
+const PI_FIELDS = { "pi-name": "shop_name", "pi-phone": "shop_phone", "pi-addr": "shop_address", "pi-email": "shop_email",
+    "pi-niu": "shop_niu", "pi-rccm": "shop_rccm", "s-invoice-header": "invoice_header", "s-invoice-footer": "invoice_footer" };
 
-function loadPrintLayoutForm() {
+function loadPrintPage() {
+    Object.entries(PI_FIELDS).forEach(([id, k]) => { $(id).value = S[k] || ""; });
+    $("s-invoice-fmt").value = S.invoice_format || "A4";
+    showLogoPreview();
     const L = PRINT.layoutOf(S);
     PL_VALUES.forEach(k => { const el = $("pl-" + k); if (el) el.value = L[k]; });
     PL_CHECKS.forEach(k => { const el = $("pl-" + k); if (el) el.checked = !!L[k]; });
-    if (!loadPrintLayoutForm.bound) {
-        loadPrintLayoutForm.bound = true;
-        // Toute modification des paramètres (en-tête, logo, mise en page) met l'aperçu à jour.
-        $("p-settings").addEventListener("input", () => renderLayoutPreview());
-        $("p-settings").addEventListener("change", () => renderLayoutPreview());
+    $$('input[name="pl-style"]').forEach(r => { r.checked = r.value === L.style; });
+    if (!loadPrintPage.bound) {
+        loadPrintPage.bound = true;
+        // Toute modification (identité, modèle, format…) met l'aperçu à jour aussitôt.
+        $("p-print").addEventListener("input", () => renderLayoutPreview());
+        $("p-print").addEventListener("change", () => renderLayoutPreview());
     }
     renderLayoutPreview();
 }
@@ -1586,14 +1601,21 @@ function readPrintLayoutForm() {
     const L = {};
     PL_VALUES.forEach(k => { const el = $("pl-" + k); if (el) L[k] = /_mm$|_pt$/.test(k) ? +el.value : el.value; });
     PL_CHECKS.forEach(k => { const el = $("pl-" + k); if (el) L[k] = el.checked; });
+    const st = document.querySelector('input[name="pl-style"]:checked');
+    if (st) L.style = st.value;
     return L;
+}
+
+function readPrintIdentity() {
+    const o = {};
+    Object.entries(PI_FIELDS).forEach(([id, k]) => { o[k] = $(id).value; });
+    return o;
 }
 
 // Paramètres tels qu'à l'écran (non encore enregistrés), pour l'aperçu.
 function settingsFromForm() {
-    return Object.assign({}, S, {
-        shop_name: $("s-name").value, shop_address: $("s-addr").value, shop_phone: $("s-phone").value, shop_niu: $("s-niu").value,
-        invoice_format: $("s-invoice-fmt").value, invoice_header: $("s-invoice-header").value, invoice_footer: $("s-invoice-footer").value,
+    return Object.assign({}, S, readPrintIdentity(), {
+        invoice_format: $("s-invoice-fmt").value,
         print_layout: Object.assign({}, PRINT.layoutOf(S), readPrintLayoutForm())
     });
 }
@@ -1604,21 +1626,29 @@ function layoutPreviewDoc() {
     if (kind === "facture") return PRINT.facture(PRINT.sampleOrder(), s);
     if (kind === "recap") return PRINT.recap(PRINT.sampleRecap(), s);
     const fmt = kind.replace("test-", "");
-    return PRINT.testPage(s, { fmt, orient: fmt === "A4" ? "portrait" : (fmt === s.invoice_format ? L.invoice_orientation : L.bon_orientation) });
+    const orient = fmt !== "A5" ? "portrait" : (s.invoice_format === "A5" ? L.invoice_orientation : L.bon_orientation);
+    return PRINT.testPage(s, { fmt, orient });
+}
+
+// Le paysage n'existe qu'en A5 : l'A4 paysage dépasse la LQ-590, le ticket est toujours vertical.
+function syncOrientation(fmtId, orientId) {
+    const o = $(orientId);
+    if (!o) return;
+    const a5 = $(fmtId).value === "A5";
+    o.disabled = !a5;
+    if (!a5) o.value = "portrait";
 }
 
 function renderLayoutPreview() {
     const box = $("pl-preview");
-    if (!box || currentPage !== "settings") return;
-    // Le sens « paysage » n'existe pas pour une facture A4 (trop large pour la LQ-590).
-    const inv = $("pl-invoice_orientation");
-    if (inv) {
-        const a4 = $("s-invoice-fmt").value === "A4";
-        inv.disabled = a4;
-        if (a4) inv.value = "portrait";
-    }
+    if (!box || currentPage !== "print") return;
+    syncOrientation("s-invoice-fmt", "pl-invoice_orientation");
+    syncOrientation("pl-bon_format", "pl-bon_orientation");
+    const couleur = (document.querySelector('input[name="pl-style"]:checked') || {}).value === "couleur";
+    $("pl-accent_color").disabled = !couleur;
     const doc = layoutPreviewDoc();
     box.innerHTML = PRINT.previewHTML(doc, Math.min(box.clientWidth || 360, 420));
+    PRINT.fitPreview(box);
     $("pl-hint").innerHTML = PRINT.paperHint(doc);
 }
 
@@ -1628,9 +1658,11 @@ function printLayoutPreview() {
 
 async function savePrintLayout() {
     try {
-        S = await api("/api/settings/print-layout", "PUT", Object.assign(readPrintLayoutForm(), { invoice_format: $("s-invoice-fmt").value }));
-        loadPrintLayoutForm();
-        toast("Mise en page enregistrée", "ok");
+        S = await api("/api/settings/print-layout", "PUT",
+            Object.assign(readPrintLayoutForm(), readPrintIdentity(), { invoice_format: $("s-invoice-fmt").value }));
+        $("shop-title").textContent = S.shop_name, document.title = S.shop_name;
+        loadPrintPage();
+        toast("Impression enregistrée", "ok");
     } catch (e) {
         toast(e.message, "err")
     }

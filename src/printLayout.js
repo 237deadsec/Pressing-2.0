@@ -2,43 +2,51 @@
 /* ══════════════════════════════════════════════════════════════════
    Mise en page des documents imprimés (bon de dépôt, facture, récapitulatif).
 
-   Imprimante du pressing : Epson LQ-590 (matricielle 24 aiguilles, chariot
-   étroit). Limites du constructeur (Reference Guide, « Printer Specifications ») :
-   • feuille à feuille : largeur 100 à 257 mm, longueur 100 à 364 mm ;
-   • zone imprimable : 203,2 mm de large au plus ; marges minimales 3 mm à
-     gauche/droite et 4,2 mm en haut/bas (13 mm sur les côtés en papier continu).
-   Conséquences :
-   • A4 portrait (210 mm) passe ; A4 paysage (297 mm) est plus large que
-     257 mm, donc refusé ;
-   • A5 et A6 passent dans les deux sens (le côté le plus court fait 105 mm) ;
-   • sur A4, 210 − 203,2 = 6,8 mm : il faut au moins 3,4 mm de marge de
-     chaque côté, d'où le minimum de 5 mm imposé ici.
+   Formats retenus (décision d'Obam, 29/11/2026) :
+   • A4 (210 × 297 mm), portrait — facture, récapitulatif ;
+   • A5 (148 × 210 mm, demi-A4), portrait ou paysage — bon, demi-facture ;
+   • T80 : ticket de caisse 80 mm (imprimante thermique), hauteur selon le contenu.
+
+   Deux styles :
+   • « sobre » : noir sur blanc, filets et encadrés, sans aplat ni couleur.
+     Pour l'Epson LQ-590 (matricielle) et les imprimantes thermiques, qui
+     n'impriment ni dégradés, ni transparences, ni couleurs ;
+   • « couleur » : bandeau et accents à la couleur de l'app, pour une
+     imprimante laser / jet d'encre ou un PDF envoyé au client.
+   Le ticket 80 mm est toujours en style sobre (papier thermique monochrome).
+
+   LQ-590 (Reference Guide Epson) : feuille de 100 à 257 mm de large, zone
+   imprimable 203,2 mm, marges minimales 3 mm (côtés) et 4,2 mm (haut/bas).
+   A4 paysage (297 mm) ne passe pas : seul le portrait est proposé en A4.
    ══════════════════════════════════════════════════════════════════ */
 
 const FORMATS = {
-  bon: ['A6', 'A5'],
-  facture: ['A4', 'A5', 'A6'],
+  bon: ['A5', 'A4', 'T80'],
+  facture: ['A4', 'A5', 'T80'],
 };
-// Orientations autorisées par format (A4 paysage dépasse la largeur du chariot).
-const ORIENTATIONS = { A4: ['portrait'], A5: ['portrait', 'landscape'], A6: ['portrait', 'landscape'] };
+const ORIENTATIONS = { A4: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
 
 const DEFAULT_LAYOUT = Object.freeze({
-  bon_format: 'A6',
+  bon_format: 'A5',
   bon_orientation: 'portrait',
   invoice_orientation: 'portrait',
-  margin_top_mm: 6,
-  margin_side_mm: 6,
+  style: 'sobre',               // 'sobre' | 'couleur'
+  accent_color: '#2f5df4',      // couleur d'accent de l'app (style couleur)
+  margin_top_mm: 8,
+  margin_side_mm: 8,
   font_size_pt: 10,
-  font_family: 'sans',          // 'sans' (Arial) ou 'mono' (Courier New)
+  font_family: 'jakarta',       // 'jakarta' (police de l'app), 'arial', 'mono'
   show_logo: true,
   show_address: true,
   show_phone: true,
   show_niu: true,
+  show_rccm: true,
+  show_email: true,
   show_header_text: true,
   show_items_on_bon: true,
   show_payments: true,
-  show_tracking: true,          // lien / code de suivi sur le bon
-  show_amount_words: true,      // « Arrêtée la présente facture à la somme de … »
+  show_tracking: true,
+  show_amount_words: true,
   show_signatures: true,
   title_bon: 'BON DE DÉPÔT',
   title_invoice: 'FACTURE',
@@ -56,7 +64,7 @@ const clampInt = (v, min, max, dflt) => {
 };
 
 /* Retourne une mise en page complète et valide, quelle que soit l'entrée
-   (JSON en base abîmé, champs manquants, valeurs hors bornes). */
+   (JSON en base abîmé, champs manquants, anciennes valeurs comme A6). */
 function normalizeLayout(input) {
   let src = input;
   if (typeof src === 'string') { try { src = JSON.parse(src); } catch { src = {}; } }
@@ -67,11 +75,13 @@ function normalizeLayout(input) {
   if (['portrait', 'landscape'].includes(src.bon_orientation)) out.bon_orientation = src.bon_orientation;
   if (['portrait', 'landscape'].includes(src.invoice_orientation)) out.invoice_orientation = src.invoice_orientation;
   if (!ORIENTATIONS[out.bon_format].includes(out.bon_orientation)) out.bon_orientation = 'portrait';
+  if (['sobre', 'couleur'].includes(src.style)) out.style = src.style;
+  if (typeof src.accent_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(src.accent_color)) out.accent_color = src.accent_color.toLowerCase();
 
   out.margin_top_mm = clampInt(src.margin_top_mm, 5, 30, DEFAULT_LAYOUT.margin_top_mm);
   out.margin_side_mm = clampInt(src.margin_side_mm, 5, 30, DEFAULT_LAYOUT.margin_side_mm);
   out.font_size_pt = clampInt(src.font_size_pt, 8, 14, DEFAULT_LAYOUT.font_size_pt);
-  if (['sans', 'mono'].includes(src.font_family)) out.font_family = src.font_family;
+  if (['jakarta', 'arial', 'mono'].includes(src.font_family)) out.font_family = src.font_family;
 
   for (const k of BOOL_KEYS) if (typeof src[k] === 'boolean') out[k] = src[k];
   for (const [k, max] of Object.entries(TEXT_LIMITS)) {
@@ -82,4 +92,6 @@ function normalizeLayout(input) {
   return out;
 }
 
-module.exports = { FORMATS, ORIENTATIONS, DEFAULT_LAYOUT, normalizeLayout };
+const normalizeInvoiceFormat = (f) => (FORMATS.facture.includes(f) ? f : 'A4');
+
+module.exports = { FORMATS, ORIENTATIONS, DEFAULT_LAYOUT, normalizeLayout, normalizeInvoiceFormat };
