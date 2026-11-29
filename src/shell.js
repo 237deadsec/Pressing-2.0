@@ -31,9 +31,17 @@ function readPublic(name) {
 const RAW_INDEX = readPublic('index.html');
 const APP_JS = readPublic('app.js');
 const SW_JS = readPublic('sw.js') || '';
+// Feuilles de style servies et versionnées comme app.js (même problème de cache).
+const CSS = {};
+for (const f of ['tokens.css', 'app.css']) CSS[f] = readPublic('css/' + f) || '';
+let FONT = null;
+for (const dir of [path.join(__dirname, '..', 'public'), path.resolve('public')]) {
+  try { FONT = fs.readFileSync(path.join(dir, 'fonts', 'jakarta.woff2')); break; } catch { /* essai suivant */ }
+}
 
 const APP_VERSION = crypto.createHash('sha256')
   .update(RAW_INDEX || '').update('\0').update(APP_JS || '').update('\0').update(SW_JS)
+  .update('\0').update(CSS['tokens.css']).update('\0').update(CSS['app.css'])
   .digest('hex').slice(0, 12);
 
 const SCRIPT_TAG = '<script src="/app.js"></script>';
@@ -41,7 +49,7 @@ if (RAW_INDEX && !RAW_INDEX.includes(SCRIPT_TAG)) console.error('[shell] balise 
 const INDEX_HTML = RAW_INDEX && RAW_INDEX.replace(
   SCRIPT_TAG,
   `<script>window.APP_VERSION=${JSON.stringify(APP_VERSION)};</script>\n<script src="/app.js?v=${APP_VERSION}"></script>`
-);
+).replace(/href="\/css\/(tokens|app)\.css"/g, (_m, f) => `href="/css/${f}.css?v=${APP_VERSION}"`);
 
 function sendIndex(_req, res) {
   if (!INDEX_HTML) return res.status(500).send('Application unavailable');
@@ -56,6 +64,18 @@ router.get('/app.js', (req, res) => {
   // URL versionnée : contenu immuable. URL nue (anciennes pages) : toujours revalider.
   res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
   res.type('application/javascript').send(APP_JS);
+});
+router.get('/css/:file', (req, res, next) => {
+  const css = CSS[req.params.file];
+  if (css === undefined) return next();
+  res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.type('text/css').send(css);
+});
+router.get('/fonts/jakarta.woff2', (_req, res) => {
+  if (!FONT) return res.status(404).end();
+  // Le fichier ne change jamais sous ce nom (en changer = changer de nom).
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.type('font/woff2').send(FONT);
 });
 router.get('/api/version', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');

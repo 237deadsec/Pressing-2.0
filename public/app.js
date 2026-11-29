@@ -32,7 +32,8 @@ let U = null,
     ordersPage = 1,
     $ = t => document.getElementById(t),
     $$ = t => document.querySelectorAll(t),
-    fmt = t => (t || 0).toLocaleString("fr-FR") + " F",
+    // Espace insécable classique : la police ne dessine pas l'espace fine (U+202F) de fr-FR.
+    fmt = t => (t || 0).toLocaleString("fr-FR").replace(/\u202f/g, "\u00a0") + "\u00a0F",
     // Numéro WhatsApp : uniquement des chiffres, sinon un numéro saisi avec " sortait de l'attribut href.
     waPhone = t => String(t ?? "").replace(/\D/g, ""),
     esc = t => String(t ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"),
@@ -68,9 +69,9 @@ async function doLogin() {
                 password: $("l-pwd").value
             })
         });
-        (U = t.user).must_change ? ($("chpwd-modal").classList.add("open"), e.disabled = !1, e.textContent = "Connexion") : await bootstrap()
+        (U = t.user).must_change ? ($("chpwd-modal").classList.add("open"), e.disabled = !1, e.textContent = "Se connecter") : await bootstrap()
     } catch (t) {
-        $("login-error").style.display = "block", $("login-error").textContent = t.message, e.disabled = !1, e.textContent = "Connexion"
+        $("login-error").style.display = "block", $("login-error").textContent = t.message, e.disabled = !1, e.textContent = "Se connecter"
     }
 }
 
@@ -99,30 +100,31 @@ async function doLogout() {
 
 /* ══════ SECTION 3 : BOOTSTRAP & INITIALISATION ═══════════════════ */
 
-async function bootstrap() {
+async function bootstrap(silent) {
     try {
         var t = await api("/api/bootstrap");
         // Mot de passe initial : le serveur refuse tout le reste tant qu'il n'est pas changé
         if (t.user.must_change) { U = t.user; $("chpwd-modal").classList.add("open"); return; }
-        var e = (U = t.user, S = t.settings, CAT = t.catalog, PERMS = t.permissions || {}, $("login").style.display = "none", $("app").style.display = "block", $("shop-title").textContent = S.shop_name || "PressingPro", $("user-badge").textContent = U.name, $("role-badge").textContent = U.role.charAt(0).toUpperCase() + U.role.slice(1), document.title = S.shop_name || "PressingPro", buildNav(), renderCatalogGrid(), $("o-pkg").value = S.kilo_price, new Date);
+        var e = (U = t.user, S = t.settings, CAT = t.catalog, PERMS = t.permissions || {}, $("login").style.display = "none", $("app").style.display = "block", $("shop-title").textContent = S.shop_name || "PressingPro", $("user-badge").textContent = U.name, $("role-badge").textContent = ROLE_LABELS[U.role] || U.role, $("user-avatar").textContent = initials(U.name), document.title = S.shop_name || "PressingPro", buildNav(), renderCatalogGrid(), $("o-pkg").value = S.kilo_price, new Date);
         e.setDate(e.getDate() + (S.default_delay || 2)), $("o-promise").value = e.toISOString().slice(0, 10), $("discount-section").classList.remove("hidden");
         try {
             var a = sessionStorage.getItem("pp_cart");
             a && (CART = JSON.parse(a))
         } catch (t) {}
-        renderCart(), nav("dashboard")
+        renderCart();
+        // Raccourcis de l'appli installée (manifest) : /?page=neworder
+        const want = new URLSearchParams(location.search).get("page");
+        nav(want && pageAllowed(want) ? want : "dashboard")
     } catch (t) {
-        toast(t.message, "err")
+        // Premier chargement sans session : on montre le formulaire, sans message d'erreur.
+        silent || toast(t.message, "err")
     }
 }
 
-$("l-pwd").addEventListener("keydown", t => {
-    "Enter" === t.key && doLogin()
-});
 
 (async () => {
     try {
-        await bootstrap()
+        await bootstrap(true)
     } catch (t) {}
 })();
 
@@ -133,72 +135,134 @@ function hasPerm(p) { return !!PERMS[p]; }
 
 let PAGES = [{
     id: "dashboard",
-    icon: "📊",
+    icon: "home",
+    group: "Comptoir",
     label: "Tableau de bord",
     perm: null
 }, {
     id: "neworder",
-    icon: "🧾",
+    icon: "plus-square",
+    group: "Comptoir",
     label: "Nouvelle commande",
     perm: "orders.create"
 }, {
     id: "orders",
-    icon: "📋",
+    icon: "clipboard",
+    group: "Comptoir",
     label: "Commandes",
     perm: "orders.view"
 }, {
     id: "clients",
-    icon: "👥",
+    icon: "users",
+    group: "Comptoir",
     label: "Clients",
     perm: "clients.view"
 }, {
     id: "creances",
-    icon: "💰",
+    icon: "wallet",
+    group: "Finances",
     label: "Créances",
     perm: "creances.view"
 }, {
     id: "subscriptions",
-    icon: "🎫",
+    icon: "ticket",
+    group: "Finances",
     label: "Abonnements",
     perm: "subscriptions.view"
 }, {
     id: "expenses",
-    icon: "💸",
+    icon: "banknote",
+    group: "Finances",
     label: "Dépenses",
     perm: "expenses.create"
 }, {
     id: "catalog",
-    icon: "🏷️",
+    icon: "tag",
+    group: "Administration",
     label: "Catalogue",
     perm: "catalog.manage"
 }, {
     id: "reports",
-    icon: "📈",
+    icon: "chart",
+    group: "Finances",
     label: "Rapports",
     perm: "reports.view"
 }, {
     id: "settings",
-    icon: "⚙️",
+    icon: "settings",
+    group: "Administration",
     label: "Paramètres",
     perm: "settings.manage"
 }, {
     id: "users",
-    icon: "👤",
+    icon: "user-cog",
+    group: "Administration",
     label: "Utilisateurs",
     perm: "users.manage"
 }, {
     id: "activity",
-    icon: "📜",
+    icon: "history",
+    group: "Administration",
     label: "Journal",
     perm: "activity.view"
 }];
 
+const ROLE_LABELS = { gerant: "Gérant", superviseur: "Superviseur", caissier: "Caissier" };
+const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase();
+
+/* Icônes SVG (trait 24 px). Un nom inconnu est affiché tel quel (emoji). */
+const ICONS = {
+    "home": '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+    "plus-square": '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "clipboard": '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+    "users": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2A6.5 6.5 0 0 1 21.5 20"/>',
+    "wallet": '<path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/><path d="M21 9h-5a3 3 0 0 0 0 6h5z"/>',
+    "ticket": '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 6v2M13 11v2M13 16v2"/>',
+    "banknote": '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+    "chart": '<path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-9"/>',
+    "tag": '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+    "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    "user-cog": '<circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 10.5-6"/><circle cx="18" cy="17.5" r="2.5"/><path d="M18 13.5V15M18 20v1.5M21.5 17.5H20M16 17.5h-1.5"/>',
+    "history": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+    "invoice": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+    "receipt": '<path d="M5 2v20l2.5-1.5L10 22l2-1.5 2 1.5 2.5-1.5L19 22V2l-2.5 1.5L14 2l-2 1.5L10 2 7.5 3.5z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+    "cash": '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8V6a5 5 0 0 1 10 0v2M12 12v4"/>',
+    "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    "alert": '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    "arrow": '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    "trend": '<path d="m3 17 6-6 4 4 8-8M15 7h6v6"/>',
+    "box": '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>'
+};
+const icon = (n, cls = "svg-i") => ICONS[n] ? `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>` : `<span class="nav-emoji" aria-hidden="true">${esc(n || "")}</span>`;
+
+// Les pages sans groupe (ajoutées plus tard) vont dans « Finances ».
+const NAV_GROUPS = ["Comptoir", "Finances", "Administration"];
+const pageAllowed = id => PAGES.some(p => p.id === id && (p.perm === null || hasPerm(p.perm)));
+
 function buildNav() {
-    let a = $("nav");
-    a.innerHTML = "", PAGES.filter(t => t.perm === null || hasPerm(t.perm)).forEach(t => {
+    let a = $("nav"), group = null;
+    a.innerHTML = "";
+    const gi = p => { const i = NAV_GROUPS.indexOf(p.group || "Finances"); return i < 0 ? NAV_GROUPS.length : i; };
+    PAGES.map((p, i) => [p, i]).filter(([t]) => t.perm === null || hasPerm(t.perm))
+        .sort((x, y) => gi(x[0]) - gi(y[0]) || x[1] - y[1]).forEach(([t]) => {
+        const g = t.group || "Finances";
+        if (g !== group) {
+            group = g;
+            const h = document.createElement("div");
+            h.className = "nav-group", h.textContent = g, a.appendChild(h);
+        }
         var e = document.createElement("button");
-        e.innerHTML = `<span class="icon">${t.icon}</span>` + t.label, e.onclick = () => nav(t.id), e.dataset.page = t.id, a.appendChild(e)
-    })
+        e.innerHTML = icon(t.icon) + `<span>${esc(t.label)}</span>`, e.onclick = () => nav(t.id), e.dataset.page = t.id, a.appendChild(e)
+    });
+    // Mobile : 4 raccourcis + « Menu » (la liste complète reste dans le tiroir).
+    const tabs = [["dashboard", "home", "Accueil"], ["neworder", "plus", "Nouvelle"], ["orders", "clipboard", "Commandes"], ["clients", "users", "Clients"]].filter(t => pageAllowed(t[0]));
+    $("tabbar").innerHTML = tabs.map(t => `<button data-tab="${t[0]}" class="${t[0] === "neworder" ? "tab-new" : ""}" onclick="nav('${t[0]}')">${icon(t[1])}<span>${t[2]}</span></button>`).join("")
+        + `<button onclick="toggleSidebar()">${icon("menu")}<span>Menu</span></button>`;
+    $("tabbar").style.gridTemplateColumns = `repeat(${tabs.length + 1}, 1fr)`;
+    $("cta-new").classList.toggle("hidden", !pageAllowed("neworder"));
 }
 
 function nav(e) {
@@ -207,7 +271,39 @@ function nav(e) {
     currentPage = e, $$(".page").forEach(t => t.classList.remove("active"));
     window.scrollTo(0, 0);
     var t = $("p-" + e);
+    const meta = PAGES.find(p => p.id === e);
+    $("page-title").textContent = meta ? meta.label : (e === "order-detail" ? "Détail de la commande" : "");
+    $("page-sub").textContent = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+    $("cta-new").style.visibility = e === "neworder" ? "hidden" : "";
+    $$("#tabbar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === e));
     t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses()
+}
+
+// Bordure sous la barre du haut dès qu'on fait défiler.
+window.addEventListener("scroll", () => { const b = $("topbar"); b && b.classList.toggle("scrolled", scrollY > 4); }, { passive: true });
+
+/* Thème clair / sombre (mémorisé sur cet appareil) */
+function toggleTheme() {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("lp_theme", root.dataset.theme) } catch (_) {}
+}
+
+/* Installation de l'application : PC et Android via l'invite du navigateur,
+   iPhone/iPad via Safari (« Sur l'écran d'accueil »), expliqué à l'écran. */
+let INSTALL_EVT = null;
+const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IS_STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+window.addEventListener("beforeinstallprompt", ev => { ev.preventDefault(); INSTALL_EVT = ev; $("install-btn").hidden = false; });
+window.addEventListener("appinstalled", () => { INSTALL_EVT = null; $("install-btn").hidden = true; toast("Application installée"); });
+if (IS_IOS && !IS_STANDALONE) $("install-btn").hidden = false;
+async function installApp() {
+    if (INSTALL_EVT) { INSTALL_EVT.prompt(); await INSTALL_EVT.userChoice.catch(() => {}); INSTALL_EVT = null; $("install-btn").hidden = true; return; }
+    modal("Installer sur l'iPhone ou l'iPad", `<ol style="padding-left:20px;display:grid;gap:10px;color:var(--ink-2)">
+      <li>Ouvrez cette page dans <b>Safari</b>.</li>
+      <li>Touchez le bouton <b>Partager</b> (le carré avec une flèche vers le haut).</li>
+      <li>Choisissez <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li></ol>`, `<button class="btn" onclick="closeModal()">Compris</button>`);
 }
 
 function toggleSidebar() {
@@ -226,46 +322,161 @@ function toast(t, e = "ok") {
 
 /* ══════ SECTION 5 : DASHBOARD ════════════════════════════════════ */
 
+/* Le tableau de bord répond d'abord à quatre questions du comptoir :
+   combien a-t-on fait aujourd'hui, qu'est-ce qui attend le client,
+   qu'est-ce qui est en retard, et combien nous doit-on. */
+let LAST_STATS = null, DASH_SEEN = false;
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ST_ORDER = [["depose", "Déposées"], ["traitement", "En traitement"], ["pret", "Prêtes"], ["livre", "Livrées"]];
+const shortDate = d => d ? new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "-";
+const fmtN = n => (n || 0).toLocaleString("fr-FR").replace(/\u202f/g, "\u00a0");
+const compact = n => n >= 1e6 ? (n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " M" : n >= 1e3 ? Math.round(n / 1e3).toLocaleString("fr-FR") + " k" : String(n);
+
+function countUp(el, to, suffix = "") {
+    if (REDUCED_MOTION || DASH_SEEN || !to) { el.textContent = fmtN(to); if (suffix) el.insertAdjacentHTML("beforeend", `<small>${suffix}</small>`); return; }
+    const t0 = performance.now(), d = 700;
+    const step = now => {
+        const k = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - k, 4);
+        el.textContent = fmtN(Math.round(to * e));
+        if (suffix) el.insertAdjacentHTML("beforeend", `<small>${suffix}</small>`);
+        if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+}
+
+function goOrders(status) {
+    $("os-status").value = status || "all"; $("os-q").value = "";
+    nav("orders");
+}
+
 async function loadDashboard() {
+    const h = new Date().getHours();
+    $("dash-greet").textContent = (h < 12 ? "Bonjour" : h < 18 ? "Bon après-midi" : "Bonsoir") + (U && U.name ? ", " + U.name.split(" ")[0] : "");
+    $("dash-date").textContent = "Voici l'activité du pressing aujourd'hui, " + new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) + ".";
+    if (!LAST_STATS) $("dash-stats").innerHTML = Array(4).fill('<div class="kpi"><div class="kpi-top"><span class="skel" style="width:60%">.</span></div><div class="kpi-val"><span class="skel" style="display:inline-block;width:70%">0</span></div><div class="kpi-foot"><span class="skel" style="width:50%">.</span></div></div>').join("");
     try {
-        var t = await api("/api/stats");
-        $("dash-stats").innerHTML = `\n      <div class="stat-card"><div class="val">${fmt(t.today.ca)}</div><div class="lbl">CA du jour (${t.today.n} cmd)</div></div>\n      <div class="stat-card"><div class="val" style="color:var(--warn)">${t.pending}</div><div class="lbl">En cours</div></div>\n      <div class="stat-card"><div class="val" style="color:var(--ok)">${t.ready}</div><div class="lbl">Prêtes</div></div>\n      <div class="stat-card"><div class="val" style="color:var(--err)">${t.late}</div><div class="lbl">En retard</div></div>\n    `, drawBarChart($("dash-chart"), t.days.map(t => t.label), t.days.map(t => t.ca));
+        const t = await api("/api/stats");
+        LAST_STATS = t;
+        renderKpis(t);
+        drawRevenueChart(t.days);
+        renderPipeline(t.byStatus || []);
+        renderPaidToday(t.paidToday || []);
+        renderReady(t.readyList || [], t.ready);
+        DASH_SEEN = true;
         loadLateAlerts()
     } catch (t) {
         toast(t.message, "err")
     }
 }
 
+function renderKpis(t) {
+    const yest = t.days && t.days.length > 1 ? t.days[t.days.length - 2].ca : 0;
+    let delta = "";
+    if (yest > 0) {
+        const p = Math.round((t.today.ca - yest) / yest * 100);
+        delta = `<span class="delta ${p > 0 ? "up" : p < 0 ? "down" : "flat"}">${p > 0 ? "+" : ""}${p} %</span> vs hier`;
+    } else delta = "Hier : aucune vente";
+    const due = t.due || { v: 0, n: 0 };
+    const canCred = hasPerm("creances.view"), canRep = hasPerm("reports.view");
+    const card = (o) => `<${o.click ? "button" : "div"} class="kpi tone-${o.tone}${o.alert ? " alert" : ""}" ${o.click ? `onclick="${o.click}"` : ""} data-kpi="${o.id}">
+        <div class="kpi-top"><span class="kpi-ico">${icon(o.icon)}</span>${o.label}</div>
+        <div class="kpi-val" id="kv-${o.id}"></div>
+        <div class="kpi-foot">${o.foot}</div>
+        ${o.click ? `<span class="go">${icon("arrow")}</span>` : ""}
+      </${o.click ? "button" : "div"}>`;
+    $("dash-stats").innerHTML = [
+        { id: "ca", tone: "accent", icon: "trend", label: "Ventes du jour", foot: `${t.today.n} commande${t.today.n > 1 ? "s" : ""} · ${delta}`, click: canRep ? "nav('reports')" : "" },
+        { id: "ready", tone: "ok", icon: "check", label: "Prêtes à retirer", foot: t.ready ? "Le client peut passer les chercher" : "Rien en attente de retrait", click: "goOrders('pret')" },
+        { id: "late", tone: t.late ? "danger" : "ok", alert: t.late > 0, icon: "clock", label: "En retard", foot: t.late ? "Date de retrait dépassée" : "Aucun retard, bravo", click: t.late ? "document.getElementById('dash-alerts-card').scrollIntoView({behavior:'smooth',block:'center'})" : "" },
+        { id: "due", tone: due.v ? "warn" : "ok", icon: "wallet", label: "Reste à encaisser", foot: due.n ? `${due.n} commande${due.n > 1 ? "s" : ""} non soldée${due.n > 1 ? "s" : ""}` : "Tout est soldé", click: canCred ? "nav('creances')" : "" }
+    ].map(card).join("");
+    countUp($("kv-ca"), t.today.ca, "F");
+    countUp($("kv-ready"), t.ready);
+    countUp($("kv-late"), t.late);
+    countUp($("kv-due"), due.v, "F");
+}
+
+function drawRevenueChart(days) {
+    const box = $("dash-chart");
+    if (!box || !days) return;
+    const W = Math.max(280, box.clientWidth), H = 220, padL = 40, padB = 26, padT = 22;
+    const max = Math.max(...days.map(d => d.ca), 1);
+    const nice = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); return Math.ceil(max / p) * p; })();
+    const iw = W - padL, ih = H - padB - padT, slot = iw / days.length, bw = Math.min(44, slot * .56);
+    const y = v => padT + ih - v / nice * ih;
+    let g = "";
+    for (let i = 0; i <= 3; i++) {
+        const v = nice * i / 3, yy = y(v);
+        g += `<line class="gridline" x1="${padL}" x2="${W}" y1="${yy}" y2="${yy}"/><text class="axis" x="${padL - 8}" y="${yy + 4}" text-anchor="end">${compact(v)}</text>`;
+    }
+    const bars = days.map((d, i) => {
+        const x = padL + slot * i + (slot - bw) / 2, hgt = Math.max(d.ca ? 3 : 0, ih * d.ca / nice), isToday = i === days.length - 1;
+        const r = Math.min(8, bw / 2, hgt);
+        const path = hgt ? `M${x},${padT + ih} V${padT + ih - hgt + r} Q${x},${padT + ih - hgt} ${x + r},${padT + ih - hgt} H${x + bw - r} Q${x + bw},${padT + ih - hgt} ${x + bw},${padT + ih - hgt + r} V${padT + ih} Z` : "";
+        return `<path class="bar${isToday ? " today" : ""}" data-i="${i}" d="${path}" style="animation-delay:${i * 40}ms"/>
+          ${isToday && d.ca ? `<text class="axis" x="${x + bw / 2}" y="${padT + ih - hgt - 8}" text-anchor="middle" style="fill:var(--ink);font-weight:700">${compact(d.ca)}</text>` : ""}
+          <text class="axis" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" ${isToday ? 'style="fill:var(--ink);font-weight:700"' : ""}>${isToday ? "Auj." : esc(d.label)}</text>
+          <rect class="hit" data-i="${i}" x="${padL + slot * i}" y="${padT}" width="${slot}" height="${ih}"/>`;
+    }).join("");
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chiffre d'affaires des 7 derniers jours">${g}${bars}</svg><div class="chart-tip" id="chart-tip"></div>`;
+    const total = days.reduce((s, d) => s + d.ca, 0);
+    $("dash-week-total").innerHTML = `Total : <b style="color:var(--ink)">${fmt(total)}</b>`;
+    const tip = $("chart-tip"), svg = box.querySelector("svg");
+    const show = i => {
+        const d = days[i], x = padL + slot * i + slot / 2, hgt = ih * d.ca / nice;
+        svg.querySelectorAll(".bar").forEach(b => b.classList.toggle("hl", +b.dataset.i === i));
+        const dt = d.day ? new Date(d.day + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" }) : d.label;
+        tip.innerHTML = `${esc(dt)}<b>${fmt(d.ca)}</b>`;
+        tip.style.left = (x / W * 100) + "%";
+        tip.style.top = (Math.max(padT, padT + ih - hgt) / H * box.clientHeight - 10) + "px";
+        tip.classList.add("on");
+    };
+    svg.querySelectorAll(".hit").forEach(r => { r.addEventListener("pointerenter", () => show(+r.dataset.i)); r.addEventListener("click", () => show(+r.dataset.i)); });
+    svg.addEventListener("pointerleave", () => { tip.classList.remove("on"); svg.querySelectorAll(".bar").forEach(b => b.classList.remove("hl")); });
+}
+window.addEventListener("resize", () => { if (currentPage === "dashboard" && LAST_STATS) drawRevenueChart(LAST_STATS.days); });
+
+function renderPipeline(byStatus) {
+    const m = Object.fromEntries(byStatus.map(r => [r.status, r.n]));
+    const max = Math.max(1, ...ST_ORDER.map(([k]) => m[k] || 0));
+    $("dash-pipe").innerHTML = ST_ORDER.map(([k, l], i) => `<button class="pipe-step" style="--c:var(--st-${k})" onclick="goOrders('${k}')">
+        <div class="l"><i></i>${l}</div><div class="n">${fmtN(m[k] || 0)}</div>
+        <span class="bar" style="width:${Math.round((m[k] || 0) / max * 100)}%;animation-delay:${i * 60}ms"></span></button>`).join("");
+}
+
+function renderPaidToday(rows) {
+    const total = rows.reduce((s, r) => s + r.v, 0);
+    const modes = [["Espèces", "var(--success)"], ["Mobile Money", "var(--warning)"]];
+    rows.forEach(r => { if (!modes.some(m => m[0] === r.method)) modes.push([r.method, "var(--accent)"]); });
+    $("dash-pay").innerHTML = `<div style="font-size:var(--fs-xl);font-weight:700;letter-spacing:-.02em;margin-bottom:var(--sp-4)" class="num">${fmt(total)}</div>
+      <div class="split">${modes.map(([name, c], i) => {
+        const r = rows.find(x => x.method === name) || { v: 0, n: 0 };
+        return `<div class="split-row"><div class="lbl"><span>${esc(name)} <span class="muted">· ${r.n} paiement${r.n > 1 ? "s" : ""}</span></span><b>${fmt(r.v)}</b></div>
+          <div class="split-track"><i style="--c:${c};width:${total ? Math.round(r.v / total * 100) : 0}%;animation-delay:${i * 80}ms"></i></div></div>`;
+      }).join("")}</div>`;
+}
+
+function renderReady(rows, n) {
+    $("dash-ready-n").innerHTML = n ? `<span class="badge badge-pret">${n}</span>` : "";
+    $("dash-ready").innerHTML = rows.length ? `<div class="rows">${rows.map(r => `<button class="row" onclick="showOrder(${+r.id})">
+        <span class="dot" style="background:var(--success-soft);color:var(--success)">${esc(initials(r.client_name))}</span>
+        <span style="min-width:0"><div class="t">${esc(r.client_name)}</div><div class="s">${esc(r.code)} · déposée le ${esc(shortDate(r.day))}</div></span>
+        <span class="r">${fmt(r.total)}</span></button>`).join("")}</div>`
+        : `<div class="empty">${icon("box")}<div>Aucune commande prête en attente.</div></div>`;
+}
+
 async function loadLateAlerts() {
     const el = $("dash-alerts");
     try {
         const rows = await api("/api/late-orders");
-        if (!rows.length) { el.innerHTML = ""; return; }
-        el.innerHTML = `<div class="card" style="border-left:4px solid var(--err)">
-          <h2 style="color:var(--err);font-size:1rem;margin-bottom:10px">&#9888;&#65039; Commandes en retard (${rows.length})</h2>
-          <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Client</th><th>Statut</th><th>Date promise</th><th class="text-right">Retard</th><th>Actions</th></tr></thead><tbody>${rows.map(r => `<tr>
-            <td><b>${esc(r.code)}</b></td>
-            <td>${esc(r.client_name)}</td>
-            <td>${esc(r.status)}</td>
-            <td>${r.promise_date || "-"}</td>
-            <td class="text-right" style="color:var(--err);font-weight:600">${r.days_late}j</td>
-            <td><button class="btn-sm" onclick="showOrder(${+r.id})">Voir</button></td>
-          </tr>`).join("")}</tbody></table></div>
-        </div>`;
+        $("dash-late-n").innerHTML = rows.length ? `<span class="badge badge-annule">${rows.length}</span>` : "";
+        if (!rows.length) { el.innerHTML = `<div class="empty">${icon("check")}<div>Aucune commande en retard.</div></div>`; return; }
+        el.innerHTML = `<div class="rows">${rows.slice(0, 6).map(r => `<button class="row" onclick="showOrder(${+r.id})">
+            <span class="dot" style="background:var(--danger-soft);color:var(--danger)">${+r.days_late}j</span>
+            <span style="min-width:0"><div class="t">${esc(r.client_name)}</div><div class="s">${esc(r.code)} · ${esc(statusLabel(r.status))} · promis le ${esc(shortDate(r.promise_date))}</div></span>
+            <span class="r">${icon("arrow")}</span></button>`).join("")}</div>
+            ${rows.length > 6 ? `<button class="btn-ghost w-full" style="justify-content:center;margin-top:8px" onclick="goOrders('all')">Voir les ${rows.length} commandes en retard</button>` : ""}`;
     } catch (e) { el.innerHTML = ""; }
-}
-
-function drawBarChart(t, o, i) {
-    let n = t.getContext("2d"),
-        r = t.width = t.parentElement.clientWidth - 40,
-        l = t.height = 180,
-        d = (n.clearRect(0, 0, r, l), Math.max(...i, 1)),
-        c = Math.min(40, (r - 60) / o.length - 8);
-    n.font = "11px sans-serif", n.fillStyle = "rgba(255,255,255,.6)", n.textAlign = "center", o.forEach((t, e) => {
-        var a = 40 + e * ((r - 80) / (o.length - 1 || 1)),
-            s = i[e] / d * (l - 50);
-        n.fillStyle = "#6c5ce7", n.fillRect(a - c / 2, l - 30 - s, c, s), n.fillStyle = "rgba(255,255,255,.6)", n.fillText(t, a, l - 10), i[e] && n.fillText(fmt(i[e]), a, l - 35 - s)
-    })
 }
 
 
@@ -276,11 +487,11 @@ function renderCatalogGrid() {
     CAT.forEach(t => { const c = t.category || 'Divers'; (cats[c] = cats[c] || []).push(t); });
     let html = '';
     for (const [cat, items] of Object.entries(cats)) {
-      html += `<div style="margin-bottom:12px"><div style="font-size:.8rem;font-weight:600;opacity:.8;margin-bottom:6px;text-transform:uppercase">${esc(cat)}</div>
-        <div class="grid4">${items.map(t => `<button class="btn-o" style="padding:10px;text-align:center;min-height:60px" onclick="addToCart(${t.id})">
-          <div style="font-size:1.3rem">${esc(t.icon)}</div>
-          <div style="font-size:.8rem;margin-top:2px">${esc(t.name)}</div>
-          <div style="font-size:.75rem;color:var(--txt2)">${fmt(t.price)}</div>
+      html += `<div class="cat-group"><div class="cat-title">${esc(cat)}</div>
+        <div class="cat-tiles">${items.map(t => `<button class="cat-tile" onclick="addToCart(${t.id})">
+          <span class="ci">${esc(t.icon)}</span>
+          <span class="cn">${esc(t.name)}</span>
+          <span class="cp">${fmt(t.price)}</span>
         </button>`).join("")}</div></div>`;
     }
     $("catalog-grid").innerHTML = html;
