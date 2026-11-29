@@ -47,6 +47,8 @@ public/              SPA (index.html, app.js), suivi.html, service worker, manif
 | `DATABASE_URL` | **Oui** | Chaîne de connexion PostgreSQL. Le processus s'arrête si elle manque. SSL activé automatiquement si l'URL contient `supabase` ou `sslmode=require`. |
 | `SESSION_SECRET` | **Oui en production** | Clé de signature des cookies de session. En production (Vercel, ou `NODE_ENV=production`), le serveur refuse de démarrer sans elle. En local, une valeur aléatoire est générée à chaque démarrage (sessions perdues au redémarrage). Générer avec `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
 | `INITIAL_ADMIN_PASSWORD` | **Oui pour une base vierge en production** | Mot de passe (10 caractères minimum) du seul compte créé sur une base vierge : `gerant`, avec changement imposé à la première connexion. Sans elle, en production, l'initialisation échoue plutôt que de créer des comptes aux mots de passe publics. Inutile une fois la base remplie. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Non | Clés des notifications push de l'espace client (`/client/`). Sans elles, l'espace client fonctionne mais sans notifications. Générer une fois avec `npx web-push generate-vapid-keys` ; ne jamais les changer ensuite (tous les abonnements seraient perdus). |
+| `VAPID_SUBJECT` | Non | Contact pour les services push (`mailto:…` ou `https://…`). Par défaut : l'URL de production Vercel. |
 | `APP_TZ` | Non | Fuseau horaire de la boutique pour dater les commandes et les statistiques. Défaut `Africa/Douala` (UTC+1). Les serveurs Vercel tournent en UTC. |
 | `PORT` | Non | Port d'écoute en local. Défaut `3000`. Ignoré sur Vercel. |
 | `VERCEL` | Non | Définie automatiquement par Vercel. Si présente, l'app est exportée au lieu d'écouter sur un port, et le schéma est initialisé à la première requête `/api`. |
@@ -109,3 +111,12 @@ Limites connues du mode serverless :
 ## Feuille de route
 
 Voir [ROADMAP.md](ROADMAP.md).
+
+
+## Espace client (`/client/`)
+
+Chaque client avec un numéro a un **lien personnel permanent** (`/client/<jeton>`), créé à son premier dépôt. La caisse l'envoie par WhatsApp (bouton sur la fiche client et sur le bon). À la première ouverture sur un téléphone, le client confirme son numéro ; il reste ensuite connecté 90 jours. Il voit ses commandes, chaque étape (déposé, en traitement, prêt, retiré), le montant restant à payer, et reçoit une notification à chaque changement de statut.
+
+- **Installation** : Android et PC (Chrome, Edge) proposent « Installer ». iPhone : Safari → Partager → « Sur l'écran d'accueil ».
+- **Notifications sur iPhone** : seulement si l'application est installée sur l'écran d'accueil (iOS 16.4 et plus). Sinon, la page se met à jour toute seule quand elle est ouverte, et le lien WhatsApp reste le canal de secours.
+- **Sécurité** : le jeton (24 caractères aléatoires) est le secret ; le numéro sert de confirmation (5 erreurs = lien bloqué 5 minutes). Sur la fiche client, « Nouveau lien » invalide l'ancien et déconnecte tous les appareils ; « Révoquer » coupe l'accès et les notifications.

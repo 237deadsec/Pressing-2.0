@@ -5,6 +5,16 @@ const { fail, hasPermission, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE, 
 const { getS, logActivity, orderWithPayments, nextOrderCode, nextInvoiceNo } = require('../helpers');
 const { auth } = require('../middleware');
 const { localDate } = require('../config');
+const portal = require('../portal');
+
+// Lien de l'espace client du client de la commande (créé au premier passage).
+async function withPortal(req, o, created) {
+  if (!o) return o;
+  const r = created || await portal.ensurePortalToken(o.client_id);
+  o.portal_url = portal.portalUrl(req, r.token);
+  o.portal_link_new = !!r.created;
+  return o;
+}
 
 const router = Router();
 
@@ -71,6 +81,7 @@ router.post('/', auth('orders.create'), async (req, res) => {
       [code, type, cid, name, phone, items ? JSON.stringify(items) : null, weight, price_kg, kilo_items,
        subtotal, discount, discount_reason, total, b.payment, promise, day, now, u.username, trackToken]);
     const orderId = or.rows[0].id;
+    const portalLink = await portal.ensurePortalToken(cid, client);
 
     await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by) VALUES($1,NULL,$2,$3,$4)',
       [orderId, 'depose', now, u.username]);
@@ -89,7 +100,9 @@ router.post('/', auth('orders.create'), async (req, res) => {
 
     await client.query('COMMIT');
     logActivity(u, 'create_order', 'order', orderId, `${code} — ${name} — ${total} FCFA`);
-    res.json(await orderWithPayments(orderId));
+    const created = await orderWithPayments(orderId);
+    await portal.notifyStatus(created, 'depose');
+    res.json(await withPortal(req, created, portalLink));
   } catch (e) {
     await client.query('ROLLBACK');
     console.error('Erreur création commande:', e.message);
@@ -124,7 +137,7 @@ router.get('/', auth('orders.view'), async (req, res) => {
 router.get('/:id', auth('orders.view'), async (req, res) => {
   const o = await orderWithPayments(+req.params.id);
   if (!o) return fail(res, 'Commande introuvable', 404);
-  res.json(o);
+  res.json(await withPortal(req, o));
 });
 
 // PUT /api/orders/:id — edit order
@@ -231,7 +244,8 @@ router.put('/:id/status', auth('orders.status', 'orders.cancel'), async (req, re
   } catch (e) { await client.query('ROLLBACK'); throw e; }
   finally { client.release(); }
 
-  res.json(await orderWithPayments(o.id));
+  await portal.notifyStatus(o, st);
+  res.json(await withPortal(req, await orderWithPayments(o.id)));
 });
 
 module.exports = router;

@@ -1,0 +1,356 @@
+/* Espace client — Light Pressing
+   Parcours : lien personnel (WhatsApp) → confirmation du numéro → suivi.
+   Toutes les données affichées passent par esc() : rien n'est interprété
+   comme du HTML. */
+'use strict';
+(function () {
+  const $root = document.getElementById('pt-root');
+  const TZ = 'Africa/Douala';
+  const STEPS = [
+    { key: 'depose', label: 'Déposé' },
+    { key: 'traitement', label: 'En traitement' },
+    { key: 'pret', label: 'Prêt' },
+    { key: 'livre', label: 'Retiré' },
+  ];
+  const STATUS = { depose: 'Déposé', traitement: 'En traitement', pret: 'Prêt à retirer', livre: 'Retiré', annule: 'Annulé' };
+  const ACTIVE = ['depose', 'traitement', 'pret'];
+  const REFRESH_MS = 30000;
+
+  const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const money = (n) => (Number(n) || 0).toLocaleString('fr-FR') + ' F';
+  const fmtDate = (s, withTime) => {
+    if (!s) return '';
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T12:00:00') : new Date(s);
+    if (isNaN(d)) return esc(s);
+    return d.toLocaleString('fr-FR', withTime
+      ? { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }
+      : { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* stockage indisponible */ } },
+  };
+  const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  async function api(method, path, body) {
+    const r = await fetch('/api/portal' + path, {
+      method, credentials: 'same-origin', cache: 'no-store',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data };
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = document.getElementById('pt-toast');
+    t.textContent = msg;
+    t.classList.add('pt-show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('pt-show'), 3800);
+  }
+
+  // ── Service worker (hors ligne + notifications) ──────────────────
+  let swReg = null;
+  const swReady = ('serviceWorker' in navigator)
+    ? navigator.serviceWorker.register('/client/sw.js', { scope: '/client/' }).then((r) => (swReg = r)).catch(() => null)
+    : Promise.resolve(null);
+
+  // ── Installation ─────────────────────────────────────────────────
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; renderBanners(); });
+  window.addEventListener('appinstalled', () => { installEvt = null; renderBanners(); toast('Application installée ✔'); });
+
+  const pathToken = (location.pathname.match(/^\/client\/([\w-]{24})$/) || [])[1] || null;
+  let me = null, prev = new Map(), pushState = 'unknown', timer = null;
+
+  // ── Démarrage ────────────────────────────────────────────────────
+  async function boot() {
+    if (pathToken) store.set('pt_link', pathToken);
+    const r = await api('GET', '/me').catch(() => null);
+    if (!r) return offline();
+    if (r.ok && (!pathToken || r.data.link === pathToken)) return start(r.data);
+    if (pathToken) return confirmView(pathToken);
+    const saved = store.get('pt_link');
+    if (saved && /^[\w-]{24}$/.test(saved)) return location.replace('/client/' + saved);
+    return noLinkView();
+  }
+
+  function offline() {
+    $root.innerHTML = `<div class="pt-center"><div class="pt-glass pt-card pt-empty pt-in">
+      <div class="pt-big">📶</div><h2>Pas de connexion</h2>
+      <p class="pt-muted" style="margin:8px 0 16px">Vérifiez votre connexion internet puis réessayez.</p>
+      <button class="pt-btn" id="pt-retry">Réessayer</button></div></div>`;
+    document.getElementById('pt-retry').onclick = boot;
+  }
+
+  function noLinkView() {
+    $root.innerHTML = `<div class="pt-center"><div class="pt-glass pt-card pt-empty pt-in">
+      <div class="pt-big">💬</div><h2>Ouvrez votre lien personnel</h2>
+      <p class="pt-muted" style="margin-top:8px">Le pressing vous a envoyé par WhatsApp un lien pour suivre vos vêtements.
+      Ouvrez-le depuis ce téléphone. Vous ne le trouvez plus ? Demandez-le au comptoir.</p></div></div>`;
+  }
+
+  async function confirmView(token) {
+    const r = await api('GET', '/link/' + token).catch(() => null);
+    if (!r) return offline();
+    if (!r.ok) {
+      store.set('pt_link', null);
+      $root.innerHTML = `<div class="pt-center"><div class="pt-glass pt-card pt-empty pt-in">
+        <div class="pt-big">🔒</div><h2>Lien expiré</h2>
+        <p class="pt-muted" style="margin-top:8px">${esc(r.data.error || 'Ce lien n’est plus valable.')}</p></div></div>`;
+      return;
+    }
+    const d = r.data;
+    $root.innerHTML = `<div class="pt-center">
+      <div class="pt-head pt-in"><div class="pt-logo">🧺</div><div><h1>${esc(d.shop || 'Light Pressing')}</h1><p>Suivi de vos vêtements</p></div></div>
+      <form class="pt-glass pt-card pt-in" id="pt-form" style="animation-delay:.08s" novalidate>
+        <div class="pt-hello">Bonjour ${esc(d.first_name)} 👋</div>
+        <p class="pt-muted">Pour protéger vos informations, confirmez votre numéro de téléphone (il se termine par <b>${esc(d.phone_hint.replace(/\D/g, ''))}</b>). C’est la seule fois qu’on vous le demande sur ce téléphone.</p>
+        <div class="pt-field"><label for="pt-phone">Votre numéro de téléphone</label>
+          <input id="pt-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="6 XX XX XX XX" required></div>
+        <div class="pt-err" id="pt-err" role="alert"></div>
+        <button class="pt-btn pt-block" id="pt-go" type="submit">Accéder à mon suivi</button>
+      </form></div>`;
+    const form = document.getElementById('pt-form');
+    const input = document.getElementById('pt-phone');
+    input.focus();
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('pt-go'), err = document.getElementById('pt-err');
+      err.textContent = '';
+      if (input.value.replace(/\D/g, '').length < 8) { err.textContent = 'Saisissez votre numéro complet.'; return; }
+      btn.disabled = true; btn.textContent = 'Vérification…';
+      const res = await api('POST', '/login', { token, phone: input.value }).catch(() => null);
+      btn.disabled = false; btn.textContent = 'Accéder à mon suivi';
+      if (!res) { err.textContent = 'Pas de connexion internet.'; return; }
+      if (!res.ok) { err.textContent = res.data.error || 'Numéro incorrect.'; return; }
+      const m = await api('GET', '/me');
+      if (m.ok) start(m.data); else err.textContent = 'Connexion impossible, réessayez.';
+    };
+  }
+
+  // ── Tableau de bord ──────────────────────────────────────────────
+  function start(data) {
+    me = data;
+    store.set('pt_link', data.link);
+    if (!pathToken || pathToken !== data.link) history.replaceState(null, '', '/client/' + data.link + location.hash);
+    prev = new Map(data.orders.map((o) => [o.code, o.status]));
+    render(true);
+    checkPush();
+    clearInterval(timer);
+    timer = setInterval(refresh, REFRESH_MS);
+  }
+
+  async function refresh(manual) {
+    if (document.hidden && !manual) return;
+    const btn = document.getElementById('pt-refresh');
+    if (btn) btn.classList.add('pt-busy');
+    const r = await api('GET', '/me').catch(() => null);
+    if (btn) btn.classList.remove('pt-busy');
+    if (!r) { if (manual) toast('Pas de connexion internet'); return; }
+    if (r.status === 401) { clearInterval(timer); return boot(); }
+    if (!r.ok) return;
+    const changed = [];
+    for (const o of r.data.orders) {
+      const before = prev.get(o.code);
+      if (before && before !== o.status) changed.push(o);
+    }
+    me = r.data;
+    prev = new Map(me.orders.map((o) => [o.code, o.status]));
+    render(false);
+    for (const o of changed) {
+      toast(`${o.code} : ${STATUS[o.status] || o.status}`);
+      const el = document.getElementById('o-' + o.code);
+      if (el) { el.classList.remove('pt-flash'); void el.offsetWidth; el.classList.add('pt-flash'); }
+      // Pas d'abonnement push sur cet appareil : notification locale.
+      if (pushState !== 'on' && 'Notification' in window && Notification.permission === 'granted' && swReg)
+        swReg.showNotification(`${STATUS[o.status]} · ${o.code}`, { body: 'Votre commande a avancé.', icon: '/icons/icon-192.png', tag: o.code });
+    }
+    if (manual && !changed.length) toast('À jour ✔');
+  }
+
+  function stepTimes(o) {
+    const t = {};
+    for (const h of o.history) if (!t[h.status]) t[h.status] = h.at;
+    return t;
+  }
+
+  function orderCard(o, i) {
+    const times = stepTimes(o);
+    const p = o.step < 0 ? 0 : o.step / (STEPS.length - 1);
+    const steps = o.status === 'annule'
+      ? `<div class="pt-cancel">Commande annulée${times.annule ? ' le ' + fmtDate(times.annule, true) : ''}</div>`
+      : `<ol class="pt-steps" style="--p:${p}" aria-label="Avancement">${STEPS.map((s, k) => {
+          const cls = k < o.step ? 'pt-done' : k === o.step ? 'pt-done pt-now' : '';
+          return `<li class="pt-step ${cls}"${k === o.step ? ' aria-current="step"' : ''}><span class="pt-dot">${k < o.step || o.step === 3 ? '✓' : k + 1}</span>
+            <b>${s.label}</b><time>${times[s.key] ? fmtDate(times[s.key], true) : ''}</time></li>`;
+        }).join('')}</ol>`;
+    const lines = o.type === 'kilo'
+      ? `<li><span>⚖️ ${esc(o.weight)} kg × ${money(o.price_kg)}</span><span>${money(o.subtotal)}</span></li>${o.kilo_items ? `<li><span class="pt-muted">${esc(o.kilo_items)}</span></li>` : ''}`
+      : (o.items || []).map((it) => `<li><span>${esc(it.icon || '🧺')} ${esc(it.name)} × ${esc(it.qty)}</span><span>${money(it.price * it.qty)}</span></li>`).join('');
+    const money2 = o.status === 'annule' ? '' : (o.balance > 0
+      ? `<div class="pt-money"><span>Reste à payer</span><span class="pt-left">${money(o.balance)}</span></div>`
+      : `<div class="pt-money"><span>Total ${money(o.total)}</span><span class="pt-paid">✓ Payé</span></div>`);
+    const promise = ACTIVE.includes(o.status) && o.promise_date
+      ? `<div class="pt-promise">${o.status === 'pret' ? '✨ Disponible dès maintenant' : '📅 Retrait prévu : ' + fmtDate(o.promise_date)}</div>` : '';
+    return `<article class="pt-glass pt-order pt-in" id="o-${esc(o.code)}" style="animation-delay:${Math.min(i, 8) * 0.05}s">
+      <div class="pt-order-top"><div><div class="pt-code">${esc(o.code)}</div><div class="pt-date">Déposé ${fmtDate(o.created_at)}</div></div>
+        <span class="pt-pill pt-s-${esc(o.status)}">${esc(STATUS[o.status] || o.status)}</span></div>
+      ${steps}${promise}${money2}
+      <details class="pt-more"><summary>Détails</summary>
+        <ul class="pt-lines">${lines}
+          ${o.discount ? `<li><span>Remise</span><span>−${money(o.discount)}</span></li>` : ''}
+          <li class="pt-tot"><span>Total</span><span>${money(o.total)}</span></li>
+          ${o.paid_total ? `<li><span>Déjà payé</span><span>${money(o.paid_total)}</span></li>` : ''}
+          ${o.invoice_no ? `<li><span>Facture</span><span>${esc(o.invoice_no)}</span></li>` : ''}</ul>
+        <ul class="pt-hist">${o.history.map((h) => `<li>${esc(STATUS[h.status] || h.status)}<small>${fmtDate(h.at, true)}</small></li>`).join('')}</ul>
+      </details></article>`;
+  }
+
+  function shopWa() {
+    const first = String(me.shop.phone || '').split('/')[0].replace(/\D/g, '');
+    if (!first) return '';
+    return first.length === 9 ? '237' + first : first;
+  }
+
+  function render(first) {
+    const openCodes = new Set([...document.querySelectorAll('details.pt-more[open]')].map((d) => d.closest('article').id));
+    const active = me.orders.filter((o) => ACTIVE.includes(o.status));
+    const past = me.orders.filter((o) => !ACTIVE.includes(o.status));
+    const due = me.orders.filter((o) => o.status !== 'annule').reduce((s, o) => s + Math.max(0, o.balance), 0);
+    const ready = active.filter((o) => o.status === 'pret').length;
+    const firstName = String(me.name).trim().split(/\s+/)[0];
+    const wa = shopWa();
+    const sub = ready ? `${ready === 1 ? 'Une commande vous attend' : ready + ' commandes vous attendent'} au pressing ✨`
+      : active.length ? 'Voici où en sont vos vêtements.' : 'Aucune commande en cours pour le moment.';
+    $root.innerHTML = `
+      <header class="pt-head pt-in"><div class="pt-logo">${me.shop.logo ? `<img src="${esc(me.shop.logo)}" alt="">` : '🧺'}</div>
+        <div><h1>${esc(me.shop.name || 'Light Pressing')}</h1><p>Suivi de vos vêtements</p></div>
+        <button class="pt-icon-btn" id="pt-refresh" aria-label="Actualiser"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></header>
+      <div class="pt-in" style="animation-delay:.05s"><div class="pt-hello">Bonjour ${esc(firstName)} 👋</div><p class="pt-sub">${sub}</p></div>
+      <section class="pt-kpis pt-in" style="animation-delay:.1s" aria-label="Résumé">
+        <div class="pt-glass pt-kpi"><b>${active.length}</b><span>En cours</span></div>
+        <div class="pt-glass pt-kpi pt-ready"><b>${ready}</b><span>Prêtes</span></div>
+        <div class="pt-glass pt-kpi pt-due"><b>${due ? money(due).replace(' F', '') : '0'}</b><span>À payer (F)</span></div>
+      </section>
+      <div id="pt-banners"></div>
+      ${active.length ? `<h2 class="pt-section">En cours</h2>${active.map(orderCard).join('')}` : ''}
+      ${!me.orders.length ? `<div class="pt-glass pt-card pt-empty pt-in"><div class="pt-big">🧺</div><p class="pt-muted">Vos commandes apparaîtront ici dès votre prochain dépôt.</p></div>` : ''}
+      ${past.length ? `<h2 class="pt-section">Historique</h2>${past.slice(0, 20).map((o, i) => orderCard(o, i + active.length)).join('')}` : ''}
+      <footer class="pt-foot">
+        ${wa ? `<a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">💬 Contacter le pressing</a>` : ''}
+        ${me.shop.phone ? `<a href="tel:${esc(String(me.shop.phone).split('/')[0].replace(/[^\d+]/g, ''))}">📞 Appeler</a>` : ''}
+        <button id="pt-logout">Se déconnecter</button></footer>`;
+    if (!first) {
+      // Pas d'animation d'entrée à chaque rafraîchissement.
+      $root.querySelectorAll('.pt-in').forEach((el) => { el.style.animation = 'none'; el.style.opacity = 1; el.style.transform = 'none'; });
+    }
+    openCodes.forEach((id) => { const d = document.querySelector(`#${CSS.escape(id)} details`); if (d) d.open = true; });
+    document.getElementById('pt-refresh').onclick = () => refresh(true);
+    document.getElementById('pt-logout').onclick = logout;
+    renderBanners();
+    if (first && location.hash) {
+      const el = document.getElementById('o-' + decodeURIComponent(location.hash.slice(1)));
+      if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('pt-flash'); }
+    }
+  }
+
+  // ── Bandeaux : notifications et installation ─────────────────────
+  function renderBanners() {
+    const box = document.getElementById('pt-banners');
+    if (!box || !me) return;
+    let html = '';
+    const iosNeedsInstall = isIOS() && !isStandalone();
+    if (me.push.enabled && pushState !== 'on' && pushState !== 'denied') {
+      if (iosNeedsInstall) {
+        html += banner('🔔', 'Être prévenu sur iPhone', 'Installez d’abord l’application sur l’écran d’accueil : Apple n’envoie les notifications qu’aux applications installées.', 'pt-ios-help', 'Comment faire');
+      } else if (pushSupported()) {
+        html += banner('🔔', 'Être prévenu à chaque étape', 'Recevez une notification dès que vos vêtements avancent ou sont prêts.', 'pt-push-on', 'Activer');
+      }
+    } else if (pushState === 'denied') {
+      html += banner('🔕', 'Notifications bloquées', 'Autorisez les notifications pour ce site dans les réglages du navigateur.', '', '');
+    }
+    if (!isStandalone()) {
+      if (installEvt) html += banner('📲', 'Installer l’application', 'Retrouvez votre suivi en un geste, comme une vraie application.', 'pt-install', 'Installer');
+      else if (iosNeedsInstall && !(me.push.enabled && pushState !== 'on')) html += banner('📲', 'Installer sur iPhone', 'Ajoutez le suivi à votre écran d’accueil.', 'pt-ios-help', 'Comment faire');
+    }
+    box.innerHTML = html;
+    const on = document.getElementById('pt-push-on'); if (on) on.onclick = enablePush;
+    const inst = document.getElementById('pt-install'); if (inst) inst.onclick = async () => { const e = installEvt; installEvt = null; e.prompt(); await e.userChoice.catch(() => null); renderBanners(); };
+    document.querySelectorAll('#pt-ios-help').forEach((b) => { b.onclick = iosSheet; });
+  }
+  const banner = (ico, title, text, id, label) => `<div class="pt-glass pt-banner pt-in"><span class="pt-ico">${ico}</span>
+    <div><strong>${title}</strong><small>${text}</small></div>${id ? `<button class="pt-btn" id="${id}">${label}</button>` : ''}</div>`;
+
+  function iosSheet() {
+    const s = document.createElement('div');
+    s.className = 'pt-sheet';
+    s.innerHTML = `<div class="pt-glass" role="dialog" aria-modal="true" aria-label="Installer sur iPhone"><h3>Installer sur iPhone</h3>
+      <ol><li>Ouvrez cette page dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (carré avec une flèche ↑).</li>
+      <li>Choisissez <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.</li>
+      <li>Ouvrez l’application depuis l’écran d’accueil, confirmez votre numéro, puis touchez <b>Activer</b> les notifications.</li></ol>
+      <p class="pt-muted" style="margin-bottom:14px">Notifications possibles à partir d’iOS 16.4.</p>
+      <button class="pt-btn pt-block">J’ai compris</button></div>`;
+    s.onclick = (e) => { if (e.target === s || e.target.tagName === 'BUTTON') s.remove(); };
+    document.body.appendChild(s);
+  }
+
+  const b64ToBytes = (b64) => {
+    const s = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(s, (c) => c.charCodeAt(0));
+  };
+
+  async function checkPush() {
+    if (!pushSupported() || !me.push.enabled) { pushState = 'unsupported'; return renderBanners(); }
+    if (Notification.permission === 'denied') { pushState = 'denied'; return renderBanners(); }
+    const reg = await swReady;
+    const sub = reg && await reg.pushManager.getSubscription().catch(() => null);
+    if (sub && Notification.permission === 'granted') {
+      // Resynchronise (l'appareil a pu changer de client, ou la base a oublié l'abonnement).
+      const r = await api('POST', '/push', sub.toJSON()).catch(() => null);
+      pushState = r && r.ok ? 'on' : 'off';
+    } else pushState = 'off';
+    renderBanners();
+  }
+
+  async function enablePush() {
+    const btn = document.getElementById('pt-push-on');
+    if (btn) { btn.disabled = true; btn.textContent = '…'; }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { pushState = perm === 'denied' ? 'denied' : 'off'; renderBanners(); return; }
+      const reg = await swReady;
+      if (!reg) throw new Error('sw');
+      const sub = (await reg.pushManager.getSubscription()) ||
+        await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(me.push.public_key) });
+      const r = await api('POST', '/push', sub.toJSON());
+      if (!r.ok) throw new Error(r.data.error);
+      pushState = 'on';
+      toast('Notifications activées 🔔');
+    } catch (e) {
+      pushState = 'off';
+      toast('Impossible d’activer les notifications sur cet appareil');
+    }
+    renderBanners();
+  }
+
+  async function logout() {
+    if (!confirm('Se déconnecter de ce téléphone ? Vous ne recevrez plus les notifications ici.')) return;
+    const reg = await swReady;
+    const sub = reg && await reg.pushManager?.getSubscription().catch(() => null);
+    await api('POST', '/logout', sub ? { endpoint: sub.endpoint } : {}).catch(() => null);
+    if (sub) await sub.unsubscribe().catch(() => null);
+    clearInterval(timer);
+    me = null;
+    // On garde le lien : il faudra seulement reconfirmer le numéro.
+    if (store.get('pt_link')) location.replace('/client/' + store.get('pt_link')); else noLinkView();
+  }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refresh(false); });
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'pt-refresh' && me) refresh(false); });
+  boot();
+})();
