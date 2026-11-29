@@ -1372,8 +1372,11 @@ function printReport() {
 
 let actPage = 1;
 async function loadActivityLog() {
-    const p = $("page-activity");
-    if (!p) return;
+    // Avant : on cherchait un élément "page-activity" qui n'existe pas, et on
+    // lisait r.ok / r.data alors qu'api() renvoie directement les données.
+    // Le journal restait donc toujours vide.
+    const box = $("activity-list");
+    if (!box) return;
     const action = ($("act-action") || {}).value || "";
     const entity = ($("act-entity") || {}).value || "";
     const userName = ($("act-user") || {}).value || "";
@@ -1385,9 +1388,9 @@ async function loadActivityLog() {
     if (userName) qs.set("user_name", userName);
     if (from) qs.set("from", from);
     if (to) qs.set("to", to);
-    const r = await api("/api/activity-log?" + qs);
-    if (!r.ok) return;
-    const d = r.data;
+    let d;
+    try { d = await api("/api/activity-log?" + qs); }
+    catch (e) { toast(e.message, "err"); return; }
     let h = `<table class="table"><thead><tr>
         <th>Date</th><th>Utilisateur</th><th>Rôle</th>
         <th>Action</th><th>Entité</th><th>Détail</th>
@@ -1416,7 +1419,7 @@ async function loadActivityLog() {
         if (actPage < d.pages) h += `<button class="btn btn-sm" onclick="actPage++;loadActivityLog()">Suivant →</button>`;
         h += `</div>`;
     }
-    $("activity-list").innerHTML = h;
+    box.innerHTML = h;
 }
 
 function resetActivityFilters() {
