@@ -1,5 +1,6 @@
 const { Router } = require('../router');
-const { q1, qAll } = require('../db');
+const { q, q1, qAll } = require('../db');
+const portal = require('../portal');
 const { fail, DATE_RE } = require('../config');
 const { logActivity } = require('../helpers');
 const { auth } = require('../middleware');
@@ -100,6 +101,49 @@ router.put('/:id', auth('clients.edit'), async (req, res) => {
   if (!updated) return fail(res, 'Client introuvable', 404);
   logActivity(req.user, 'update_client', 'client', id, updated.name);
   res.json(updated);
+});
+
+/* ── Espace client : lien personnel ─────────────────────────────
+   GET    /:id/portal-link → { url, created } (crée le lien s'il manque)
+   POST   /:id/portal-link → nouveau lien ; l'ancien ne marche plus et
+                             tous les appareils du client sont déconnectés
+   DELETE /:id/portal-link → lien révoqué (plus d'accès, plus de notifications) */
+async function portalPayload(req, id, token, created) {
+  const c = await q1('SELECT name, phone FROM clients WHERE id=$1', [id]);
+  return { url: portal.portalUrl(req, token), created, name: c.name, phone: c.phone };
+}
+
+router.get('/:id/portal-link', auth('clients.view'), async (req, res) => {
+  const id = parseInt(req.params.id);
+  if (!(await q1('SELECT 1 FROM clients WHERE id=$1', [id]))) return fail(res, 'Client introuvable', 404);
+  const { token, created, revoked } = await portal.ensurePortalToken(id);
+  if (revoked) return fail(res, 'Lien révoqué. Utilisez « Nouveau lien » pour en créer un.', 409);
+  if (!token) return fail(res, 'Ce client n’a pas de numéro de téléphone valable');
+  if (created) logActivity(req.user, 'portal_link_create', 'client', id, 'Lien espace client créé');
+  res.json(await portalPayload(req, id, token, created));
+});
+
+router.post('/:id/portal-link', auth('clients.edit'), async (req, res) => {
+  const id = parseInt(req.params.id);
+  const c = await q1('SELECT phone FROM clients WHERE id=$1', [id]);
+  if (!c) return fail(res, 'Client introuvable', 404);
+  if (!portal.phoneKey(c.phone)) return fail(res, 'Ce client n’a pas de numéro de téléphone valable');
+  const token = portal.newPortalToken();
+  await q('UPDATE clients SET portal_token=$1 WHERE id=$2', [token, id]);
+  await q('DELETE FROM push_subscriptions WHERE phone_key=$1', [portal.phoneKey(c.phone)]);
+  logActivity(req.user, 'portal_link_reset', 'client', id, 'Lien espace client régénéré');
+  res.json(await portalPayload(req, id, token, true));
+});
+
+router.delete('/:id/portal-link', auth('clients.edit'), async (req, res) => {
+  const id = parseInt(req.params.id);
+  // Suffixe aléatoire : la colonne est UNIQUE, plusieurs clients peuvent être révoqués.
+  const c = await q1('UPDATE clients SET portal_token=$1 WHERE id=$2 RETURNING phone', [portal.REVOKED + ':' + portal.newPortalToken(), id]);
+  if (!c) return fail(res, 'Client introuvable', 404);
+  const key = portal.phoneKey(c.phone);
+  if (key) await q('DELETE FROM push_subscriptions WHERE phone_key=$1', [key]);
+  logActivity(req.user, 'portal_link_revoke', 'client', id, 'Lien espace client révoqué');
+  res.json({ ok: true });
 });
 
 module.exports = router;
