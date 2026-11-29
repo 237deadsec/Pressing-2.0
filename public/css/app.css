@@ -554,3 +554,35 @@ td .muted, .muted { color: var(--ink-3) }
 .cl-kpis { margin-bottom: var(--sp-4) }
 .cl-portal { padding: var(--sp-4); border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface-solid) }
 @media (max-width: 720px) { .cl-head { grid-template-columns: auto minmax(0, 1fr) } .cl-actions { grid-column: 1 / -1; justify-content: flex-start } }
+
+/* ── Détail d'une commande ───────────────────────────────────── */
+.od-top { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-5) }
+.od-top h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -.02em }
+.od-steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 0 var(--sp-5); padding: 0; counter-reset: st }
+.od-steps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3) }
+.od-steps li::before { content: ""; position: absolute; top: 9px; left: -50%; width: 100%; height: 2px; background: var(--line-strong); z-index: 0 }
+.od-steps li:first-child::before { display: none }
+.od-steps li i { position: relative; z-index: 1; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-solid); border: 2px solid var(--line-strong) }
+.od-steps li.done::before, .od-steps li.cur::before { background: var(--accent) }
+.od-steps li.done i { background: var(--accent); border-color: var(--accent) }
+.od-steps li.cur i { border-color: var(--accent); box-shadow: 0 0 0 5px var(--accent-soft) }
+.od-steps li.cur i::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--accent) }
+.od-steps li.done, .od-steps li.cur { color: var(--ink) }
+.od-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-5) }
+.od-facts > div { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--surface-solid); border: 1px solid var(--line); min-width: 0 }
+.od-facts span { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3) }
+.od-facts b { display: block; font-size: var(--fs-md); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.od-facts small { font-size: var(--fs-xs); color: var(--ink-3) }
+.od-sum { margin: var(--sp-4) 0 var(--sp-2) auto; max-width: 360px; display: grid; gap: 6px; font-size: var(--fs-sm) }
+.od-sum > div { display: flex; justify-content: space-between; gap: var(--sp-4) }
+.od-sum span { color: var(--ink-2) }
+.od-sum b { font-variant-numeric: tabular-nums }
+.od-sum .tot { padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-md) }
+.od-sum .tot b { font-size: var(--fs-lg) }
+.od-sum .due { padding: 8px 12px; margin: 0 -12px; border-radius: var(--r-sm); background: var(--danger-soft) }
+.od-sum .due span, .od-sum .due b { color: var(--danger); font-weight: 700 }
+.od-sum .ok b { color: var(--success) }
+.od details { margin-top: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); padding: 0 var(--sp-4); background: var(--surface-solid) }
+.od details summary { cursor: pointer; padding: var(--sp-3) 0; font-weight: 600; font-size: var(--fs-sm) }
+.od-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--line) }
+@media (max-width: 900px) { .od-facts { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
