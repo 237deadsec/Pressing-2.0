@@ -54,7 +54,7 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 |---|---|---|---|
 | P5.3 | Sauvegarde automatique quotidienne | ❓ D2 | C'est le risque le plus grave aujourd'hui : une erreur de manipulation ou un incident Supabase, et il n'y a pas de copie récente. |
 | P4.0 | **Clôture de caisse journalière** (nouveau) | ❌ | Encaissements du jour par mode (espèces / Mobile Money) et par caissier, montant compté saisi, écart affiché et tracé. Pour une boutique qui manipule du liquide, c'est plus utile que les statistiques de rentabilité. Corrige au passage le bug des encaissements (section 3). |
-| P4.1 | Gestion des dépenses | ❌ en cours | Table `expenses`, saisie, catégories, total dans les rapports. Prérequis de P4.2. |
+| P4.1 | Gestion des dépenses | ✅ | Menu « Dépenses » : saisie (catégorie, libellé, montant, mode), liste par période, total dans Rapports. Le caissier saisit et ne voit que ses saisies du jour ; seul le gérant annule ou antidate. Une dépense annulée reste en base et dans le journal. |
 | P4.2 | Rentabilité (recettes − dépenses) | ❌ | Dépend de P4.1. Rester simple : un résultat par période dans Rapports. |
 
 ### Priorité 2

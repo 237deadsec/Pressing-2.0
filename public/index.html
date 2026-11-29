@@ -541,6 +541,28 @@ input:focus,select:focus,textarea:focus{
       </div>
     </div>
 
+    <!-- DÉPENSES (P4.1) -->
+    <div class="page" id="p-expenses">
+      <div class="card">
+        <h2>&#128184; Dépenses</h2>
+        <div class="grid3 mt-8">
+          <div class="form-group"><label>Catégorie</label><select id="ex-cat"></select></div>
+          <div class="form-group"><label>Libellé</label><input id="ex-label" maxlength="200" placeholder="ex. 2 bidons de lessive"></div>
+          <div class="form-group"><label>Montant (F)</label><input id="ex-amount" type="number" min="1" step="1" inputmode="numeric"></div>
+          <div class="form-group"><label>Payé en</label><select id="ex-method"></select></div>
+          <div class="form-group" id="ex-day-wrap"><label>Date</label><input id="ex-day" type="date"></div>
+        </div>
+        <button class="btn" onclick="saveExpense()">Enregistrer la dépense</button>
+      </div>
+      <div class="card mt-16">
+        <div class="search-bar" id="ex-filter">
+          <input id="ex-from" type="date"> <span style="padding:8px">→</span> <input id="ex-to" type="date">
+          <button class="btn btn-sm" onclick="loadExpenses()">Afficher</button>
+        </div>
+        <div id="expenses-list"></div>
+      </div>
+    </div>
+
     <!-- RAPPORTS -->
     <div class="page" id="p-reports">
       <div class="card">
@@ -638,6 +660,8 @@ input:focus,select:focus,textarea:focus{
             <option value="update_settings">Paramètres</option>
             <option value="update_client">Modifier client</option>
             <option value="create_subscription">Créer abonnement</option>
+            <option value="create_expense">Créer dépense</option>
+            <option value="delete_expense">Annuler dépense</option>
             <option value="update_subscription">Modifier abonnement</option>
             <option value="use_subscription">Utiliser abonnement</option>
             <option value="create_user">Créer utilisateur</option>

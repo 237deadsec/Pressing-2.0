@@ -254,6 +254,68 @@ describe('base vierge', () => {
     assert.equal(r.status, 200);
   });
 
+  test('dépenses (P4.1) : saisie, droits, annulation tracée, total dans les rapports', async () => {
+    const gerant = await login(srv.base, 'gerant', 'nouveau-mdp');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const superviseur = await login(srv.base, 'superviseur', '2345');
+    const ok = (r) => assert.equal(r.status, 200, JSON.stringify(r.data));
+
+    let r = await gerant('POST', '/api/expenses', { category: 'Électricité', label: 'Facture ENEO', amount: 15000, method: 'Mobile Money', day: '2026-11-01' });
+    ok(r);
+    assert.equal(r.data.day, '2026-11-01', 'le gérant peut antidater');
+    const eneo = r.data;
+    r = await caissier('POST', '/api/expenses', { category: 'Produits de lavage', label: 'Lessive', amount: 3500, method: 'Espèces', day: '2026-11-01' });
+    ok(r);
+    assert.notEqual(r.data.day, '2026-11-01', 'le caissier ne peut pas antidater');
+
+    // Validation
+    for (const bad of [
+      { category: 'Inconnue', label: 'x', amount: 1, method: 'Espèces' },
+      { category: 'Eau', label: '', amount: 1, method: 'Espèces' },
+      { category: 'Eau', label: 'x', amount: 0, method: 'Espèces' },
+      { category: 'Eau', label: 'x', amount: -5, method: 'Espèces' },
+      { category: 'Eau', label: 'x', amount: 1, method: 'Crédit' },
+      { category: 'Eau', label: 'x', amount: 1, method: 'Espèces', day: '2999-01-01' },
+    ]) {
+      r = await gerant('POST', '/api/expenses', bad);
+      assert.equal(r.status, 400, `refusé : ${JSON.stringify(bad)}`);
+    }
+
+    // Le caissier ne voit que ses saisies du jour, même s'il demande une période
+    r = await caissier('GET', '/api/expenses?from=2026-01-01&to=2030-01-01');
+    ok(r);
+    assert.equal(r.data.limited, true);
+    assert.deepEqual(r.data.rows.map((e) => e.label), ['Lessive']);
+    r = await gerant('GET', '/api/expenses?from=2026-11-01&to=2030-01-01');
+    ok(r);
+    assert.equal(r.data.total, 18500);
+    assert.equal(r.data.byCategory['Électricité'], 15000);
+
+    // Annulation : gérant seulement, la ligne reste en base
+    r = await caissier('DELETE', `/api/expenses/${eneo.id}`);
+    assert.equal(r.status, 403);
+    r = await superviseur('DELETE', `/api/expenses/${eneo.id}`);
+    assert.equal(r.status, 403);
+    ok(await gerant('DELETE', `/api/expenses/${eneo.id}`));
+    r = await gerant('DELETE', `/api/expenses/${eneo.id}`);
+    assert.equal(r.status, 404, 'pas deux fois');
+    const { rows } = await sql(name, 'SELECT deleted_by FROM expenses WHERE id=$1', [eneo.id]);
+    assert.equal(rows[0].deleted_by, 'gerant');
+    r = await gerant('GET', '/api/activity-log?action=delete_expense');
+    assert.equal(r.data.total, 1);
+
+    // Rapports : le total exclut la dépense annulée ; masqué sans le droit
+    r = await gerant('GET', '/api/reports?from=2026-11-01&to=2030-01-01');
+    assert.equal(r.data.expenses, 3500);
+    ok(await gerant('PUT', '/api/permissions', { superviseur: { 'expenses.view': false } }));
+    r = await superviseur('GET', '/api/reports');
+    ok(r);
+    assert.equal(r.data.expenses, null);
+    ok(await gerant('PUT', '/api/permissions', {}));
+    r = await gerant('GET', '/api/backup');
+    assert.equal(r.data.expenses.length, 2, 'sauvegarde : dépenses incluses, annulées comprises');
+  });
+
   test('tables protégées par RLS (API publique de Supabase)', async () => {
     const { rows } = await sql(name, `SELECT relname FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace AND NOT relrowsecurity`);
     assert.deepEqual(rows, []);
