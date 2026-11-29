@@ -191,7 +191,8 @@ test('utilisateurs, paramètres, rapports et journal', async ({ page }) => {
   expect((await dl).suggestedFilename()).toMatch(/^rapport_.*\.csv$/);
 
   await nav(page, 'activity');
-  await expect(page.locator('#p-activity')).toContainText(/create_order|Commande|commande/);
+  // Le tableau lui-même (pas les options du filtre, qui contiennent aussi « commande »).
+  await expect(page.locator('#activity-list tbody')).toContainText('create_order');
   await nav(page, 'dashboard');
   await expect(page.locator('#dash-stats')).not.toBeEmpty();
 });

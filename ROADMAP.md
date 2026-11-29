@@ -1,67 +1,91 @@
 # Feuille de route
 
-Le plan d'origine (numéros P0 à P3) n'a jamais été versionné. Ce document le **reconstitue à partir des messages de commit** du 14 au 23 novembre 2026. Légende :
+Mise à jour du 29/11/2026. Elle part du [rapport complet](docs/RAPPORT_COMPLET_2026-11-29.md) fourni par Obam et le confronte au code de `main` et à la production. Quand les deux divergent, c'est le code qui fait foi.
 
-- ✅ fait, avec le commit qui le prouve
-- ⚠️ fait, mais cassé ou incomplet
-- **[supposé]** : déduction, pas de preuve dans le dépôt. À confirmer ou corriger.
+Légende : ✅ fait et vérifié · 🟡 partiel · ❌ à faire · ⛔ déconseillé · ❓ décision d'Obam attendue
 
-Les intitulés de phase (« Fondations », etc.) sont aussi **[supposés]** : seuls les numéros apparaissent dans les commits.
+## 1. Ce que le rapport donne pour « à faire » mais qui est déjà fait
 
-## P0 : Fondations et sécurité [intitulé supposé]
+| Rapport | État réel | Preuve |
+|---|---|---|
+| P3.9 Tests automatisés | ✅ | `test/smoke.test.js` (vrai PostgreSQL : base vierge, base de prod simulée, rôle non propriétaire) et `test/e2e/` (Playwright : parcours caisse, échappement XSS, navigation, mises à jour PWA). |
+| P3.10 Pipeline CI/CD | ✅ | `.github/workflows/ci.yml` lance les deux suites sur chaque PR. Le déploiement est fait par Vercel à chaque fusion dans `main`. |
+| BUG-1 / P5.5 Webhook GitHub → Vercel cassé | ✅ | Le nouveau projet Vercel `pressing-light` (27/11) est relié au dépôt. Chaque fusion depuis la PR #6 s'est déployée seule. |
+| DT-7 RLS | ✅ | RLS sur toutes les tables, accès `anon`/`authenticated` révoqué (PR #6). |
+| Permissions et anti-bruteforce en mémoire (Vercel) | ✅ | Stockés en base et partagés entre instances (PR #5). |
+| Numérotation dans la transaction | ✅ | `nextOrderCode` / `nextInvoiceNo` dans la transaction de la commande (PR #6). |
+| PWA « cache-first » | ✅ corrigé | Le cache-first empêchait les mises à jour d'arriver. Remplacé par network-first + rechargement automatique (PR #8). |
 
-| # | Élément | État | Preuve |
+## 2. Ce que le rapport décrit mal
+
+Le **schéma (section 4)** et les **constantes (9.2)** ne correspondent pas à la base réelle. Ne pas s'en servir pour écrire du code ou des requêtes. La référence est `src/db.js`. Exemples :
+
+- `orders.code` au format `LP-AAMMJJ-NNNN` (pas `order_number` / `PPM-AAAAMMJJ-XXX`).
+- Statuts sans accents : `depose`, `traitement`, `pret`, `livre`, `annule`.
+- `users.pwd`, pas de colonne `permissions` (les permissions sont dans `settings`).
+- Paramètres : `shop_name`, `shop_phone`, `kilo_price`, `invoice_format`… (pas les 13 clés `company_*`).
+- Abonnements : `actif`, `expiré`, `épuisé`, `annulé` (pas `suspendu`).
+- Les 23 permissions existent, mais avec d'autres noms (`orders.status`, `catalog.manage`, `creances.view`, `backup.create`…). Liste exacte : `src/config.js`.
+- « Export PDF/Excel » : en réalité CSV et impression navigateur.
+- Hébergement : le projet Vercel et le projet Supabase cités sont supprimés. La production tourne sur Vercel `pressing-light` + Supabase `pressing-light` depuis le 27/11.
+
+## 3. Bugs trouvés pendant cette revue
+
+| Bug | État |
+|---|---|
+| Le **journal d'activité restait toujours vide** : la page cherchait un élément inexistant et lisait mal la réponse de l'API. Le test passait par erreur (il trouvait le mot « commande » dans les options du filtre). | ✅ corrigé avec cette mise à jour, test renforcé |
+| Les **encaissements des rapports** sont comptés selon la date de la *commande*, pas la date du *paiement*. Un solde payé aujourd'hui pour une commande du mois dernier n'apparaît pas dans les encaissements du jour. | ❌ voir P4.0 |
+| Test e2e « clients » instable (la fiche disparaît après « Modifier »). | 🟡 corrigé dans la PR #9, pas encore fusionnée |
+
+## 4. Décisions qui reviennent à Obam
+
+| # | Question | Pourquoi ça bloque |
+|---|---|---|
+| ❓ D1 | **Vercel ou QNAP ?** Le rapport met le déploiement QNAP (P5.2, P3.11) en P0. Le 27/11, la décision a été de rester sur Vercel. | Tant que ce n'est pas tranché, P3.11/P5.2 restent en attente. Le QNAP apporte le fonctionnement sans internet, mais aussi un serveur à maintenir, des sauvegardes hors site à organiser et un accès à distance à sécuriser. |
+| ❓ D2 | **Sauvegarde automatique (P5.3)** : où stocker les copies ? | Aujourd'hui il n'y a que l'export manuel (`/api/backup`) et les copies faites à la main dans le dossier du projet. Proposition la plus simple : une tâche GitHub Actions quotidienne qui fait un `pg_dump` et le garde 30 jours, avec `DATABASE_URL` en secret GitHub. Il faut l'accord d'Obam pour mettre ce secret. |
+
+## 5. Feuille de route révisée
+
+Classement par valeur pour le pressing, pas par numéro du rapport.
+
+### Priorité 1
+
+| # | Élément | État | Commentaire |
 |---|---|---|---|
-| P0.1 | Récupérer le code de production depuis le déploiement Vercel **[supposé]** | ✅ | `6f7e20d` (non numéroté) |
-| P0.2 | Rendre `app.js` lisible (déminifié, découpé en 15 sections) **[supposé]** | ✅ | `61af231` (non numéroté) |
-| P0.3 | Corriger les failles XSS (`esc()` sur tout `innerHTML`) **[supposé]** | ✅ | `171c640` (non numéroté) |
-| P0.4 | Standardiser les rôles `caissier` / `superviseur` / `gerant` (base + front) | ✅ | `1c1e8bc` |
+| P5.3 | Sauvegarde automatique quotidienne | ❓ D2 | C'est le risque le plus grave aujourd'hui : une erreur de manipulation ou un incident Supabase, et il n'y a pas de copie récente. |
+| P4.0 | **Clôture de caisse journalière** (nouveau) | ❌ | Encaissements du jour par mode (espèces / Mobile Money) et par caissier, montant compté saisi, écart affiché et tracé. Pour une boutique qui manipule du liquide, c'est plus utile que les statistiques de rentabilité. Corrige au passage le bug des encaissements (section 3). |
+| P4.1 | Gestion des dépenses | ❌ en cours | Table `expenses`, saisie, catégories, total dans les rapports. Prérequis de P4.2. |
+| P4.2 | Rentabilité (recettes − dépenses) | ❌ | Dépend de P4.1. Rester simple : un résultat par période dans Rapports. |
 
-P0.1 à P0.3 ne portent pas de numéro. On les rattache à P0 parce que ce sont les trois premiers commits et qu'ils relèvent des fondations. P0.4 a été livré **après** P2.5, donc l'ordre de livraison ne suivait pas l'ordre des numéros.
+### Priorité 2
 
-## P1 : Gestion quotidienne de la boutique [intitulé supposé]
-
-| # | Élément | État | Preuve |
+| # | Élément | État | Commentaire |
 |---|---|---|---|
-| P1.1 | Refonte visuelle « glassmorphism », thème sombre **[supposé]** | ✅ | `437fca0` (non numéroté) |
-| P1.2 | Module clients complet (fiche, historique, édition, création, doublons) | ✅ | `1cb6997`, `5d11ce2` |
-| P1.3 | Vue dédiée des créances, paiement rapide des plus anciennes | ✅ | `7711796` |
-| P1.4 | Optimisation mobile (points de rupture 600 et 400 px) | ✅ | `5670159` |
-| P1.5 | Alertes de commandes en retard sur le tableau de bord | ✅ | `5670159` |
+| P4.8 | **Commandes prêtes non retirées** (nouveau) | ❌ | Liste des commandes « prêt » depuis plus de N jours, avec bouton WhatsApp de relance (le lien wa.me existe déjà). Argent immobilisé et linge qui encombre : gain direct. |
+| D4 / UX-2 | Alertes d'expiration des abonnements | 🟡 | Ajouter au tableau de bord les abonnements qui expirent dans 7 jours ou presque épuisés. |
+| P4.4 | Suivi des employés | 🟡 | Les données existent déjà (`created_by`, `status_history.changed_by`, paiements). Un rapport « par opérateur » suffit ; pas de pointage d'heures. |
+| C7 / UX-1 | Impression Epson LQ590 | 🟡 | À régler sur place avec l'imprimante : impossible à vérifier à distance. |
+| P5.4 | Guide utilisateur | ❌ | Une page d'aide courte par rôle vaut mieux qu'un long manuel. |
+| P5.6 | Surveillance | ❌ | Un contrôle externe gratuit de `/api/health` toutes les 5 minutes avec alerte. Une demi-heure de travail. |
 
-P1.1 est la supposition la plus fragile : la refonte visuelle n'est pas numérotée et pourrait aussi bien être hors plan.
+### Priorité 3
 
-## P2 : Fonctions métier [intitulé supposé]
-
-| # | Élément | État | Preuve |
+| # | Élément | État | Commentaire |
 |---|---|---|---|
-| P2.1 | Catalogue groupé par catégorie | ✅ | `dec6955` |
-| P2.2 | Abonnements (forfaits de N articles) | ✅ | `1ee5b56` |
-| P2.3 | Export des rapports en CSV et impression | ✅ | `6ab45d1` |
-| P2.4 | Journal d'activité (14 actions tracées) | ✅ | `d062936` |
-| P2.5 | Modifier une commande après création (statut « déposé » seulement) | ✅ | `22d53c6` |
+| P4.3 | Tarifs personnalisés par client | ❌ | La remise par commande existe déjà. À faire seulement si un vrai client l'exige (entreprise, hôtel). |
+| P4.6 | Mode clair | ❌ | Confort. |
+| P4.7 | Recherche globale | ❌ | La recherche par écran existe déjà. |
+| P4.5 | Notifications push | ❌ | Peu fiables sur iPhone, et le personnel est déjà dans l'appli. Pas avant le reste. |
+| P3.11 / P5.2 | Docker / QNAP | ❓ D1 | Selon la décision D1. |
 
-## P3 : Fonctions avancées et qualité [intitulé supposé]
+### Déconseillé pour l'instant
 
-| # | Élément | État | Preuve |
-|---|---|---|---|
-| P3.1 | Historique des prix du catalogue | ✅ | `d19de32`, cassé jusqu'au correctif `122ab0e` (PR #1) qui crée correctement `price_history`. |
-| P3.2 | Permissions fines par module (23 clés, écran d'administration) | ✅ | `5fa4575`. Sur Vercel, les permissions sont relues en base toutes les 10 s par instance depuis le correctif Vercel (PR #5). |
-| P3.3 | Mode sombre amélioré (contrastes) | ✅ | `2a24434` |
-| P3.4 | PWA : manifest, service worker, page hors ligne | ✅ | `89b54aa` puis 5 correctifs Vercel (`ce1f78d` à `81d8261`) |
-| P3.5 | Animations et micro-interactions | ✅ | `286d194` |
-| P3.6 | Découper `server.js` en modules `src/` | ✅ | `ecb27c1`, qui avait cassé le schéma et l'authentification des paramètres. Réparé par `122ab0e` (PR #1). |
+| # | Élément | Pourquoi |
+|---|---|---|
+| ⛔ P3.7 | Vite | `app.js` fait environ 1 500 lignes et se charge vite. Un bundler ajoute une étape de build et des risques de déploiement sans bénéfice visible pour le pressing. |
+| ⛔ P3.8 | TypeScript | Plusieurs jours de travail pour un gain surtout théorique. Les tests sur vraie base et dans le navigateur attrapent déjà les régressions. |
+| ⛔ P5.1 | Dates TEXT → TIMESTAMPTZ | Les dates sont stockées en ISO (UTC pour les heures, date locale de Kribi pour `day`). Le tri et les comparaisons marchent. La migration toucherait toutes les tables de prod pour un gain faible. À refaire seulement si une fonction précise en a besoin. |
 
-## Après P3 : inconnu
+## Historique
 
-Rien dans le dépôt ne dit ce qui était prévu ensuite (P3.7 ? P4 ?). **À compléter par Obam.**
-
-## À faire en priorité (proposé, hors plan d'origine)
-
-Ces éléments viennent de l'état des lieux du 27/11/2026, pas du plan d'origine. Ils sont classés par risque.
-
-1. ~~Réparer P3.6~~ : fait dans la PR #1 (schéma restauré, `price_history`, erreurs `async` interceptées).
-2. ~~Test de fumée sur un vrai PostgreSQL en CI~~ : fait dans la PR #1.
-3. ~~Décider de l'hébergement~~ : Obam garde Vercel (27/11/2026). Permissions et anti-bruteforce sont en base (PR #5). `SESSION_SECRET` est obligatoire en production.
-4. ~~Numérotation des commandes et factures dans la transaction~~ : fait (réinstallation du 27/11/2026), avec aussi : permissions fines appliquées côté serveur, mot de passe initial imposé côté serveur, `SESSION_SECRET` obligatoire, fuseau Africa/Douala, RLS sur toutes les tables, sauvegarde JSON complète, encaissements et abonnements protégés contre les doubles saisies simultanées.
-5. **Idée à valider** : SMS ou WhatsApp automatique avec le lien de suivi quand une commande passe à « prêt ».
+Le détail de P0 à P3 reconstitué à partir des commits est dans le [rapport](docs/RAPPORT_COMPLET_2026-11-29.md) (section 6) et dans l'historique git. Correctifs après P3 : PR #1, #4, #5, #6, #7, #8 (voir `git log`).
