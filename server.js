@@ -28,6 +28,7 @@ const activityLogRouter   = require('./src/routes/activity-log');
 const backupRouter        = require('./src/routes/backup');
 const healthRouter        = require('./src/routes/health');
 const trackingRouter      = require('./src/routes/tracking');
+const expensesRouter      = require('./src/routes/expenses');
 
 /* ══════════════════════════════════════════════════════════════════
    EXPRESS APP
@@ -88,6 +89,7 @@ app.use('/api/activity-log', activityLogRouter);    // /
 app.use('/api/backup', backupRouter);               // /
 app.use('/api/health', healthRouter);               // /
 app.use('/api/track', trackingRouter);              // /:token
+app.use('/api/expenses', expensesRouter);           // /, /:id (P4.1)
 
 /* ══════════════════════════════════════════════════════════════════
    HTML / PWA / SPA ROUTES

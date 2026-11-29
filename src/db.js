@@ -5,7 +5,7 @@ const { hashPwd } = require('./auth');
 const { IS_PROD } = require('./config');
 
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
-  'subscriptions', 'activity_log', 'price_history', 'login_attempts'];
+  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses'];
 
 // ── Connection ──────────────────────────────────────────────────
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -209,6 +209,18 @@ async function initDB() {
     ];
     for (const [n, p, pe, i, c] of items) await q('INSERT INTO catalog(name,price,price_express,icon,category) VALUES($1,$2,$3,$4,$5)', [n, p, pe, i, c]);
   }
+
+  // P4.1 — dépenses. `day` = date locale de la boutique (comme orders.day).
+  // Une dépense supprimée n'est pas effacée : on garde qui l'a annulée et
+  // quand, pour que la caisse reste vérifiable.
+  if (await createTable('expenses', `CREATE TABLE expenses(
+    id SERIAL PRIMARY KEY, day TEXT NOT NULL,
+    category TEXT NOT NULL, label TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    method TEXT NOT NULL CHECK(method IN ('Espèces','Mobile Money','Virement')),
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    deleted_at TEXT, deleted_by TEXT
+  )`)) await q('CREATE INDEX ix_expenses_day ON expenses(day)');
 
   // Anti-bruteforce partagé entre instances (voir src/loginAttempts.js).
   // RLS activée sans policy, comme les autres tables : seul le rôle

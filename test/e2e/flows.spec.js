@@ -197,9 +197,27 @@ test('utilisateurs, paramètres, rapports et journal', async ({ page }) => {
   expect((await dl).suggestedFilename()).toMatch(/^rapport_.*\.csv$/);
 
   await nav(page, 'activity');
-  await expect(page.locator('#p-activity')).toContainText(/create_order|Commande|commande/);
+  // Le tableau lui-même (pas les options du filtre, qui contiennent aussi « commande »).
+  await expect(page.locator('#activity-list tbody')).toContainText('create_order');
   await nav(page, 'dashboard');
   await expect(page.locator('#dash-stats')).not.toBeEmpty();
+});
+
+test('dépenses : saisie par le gérant, visible dans la liste et les rapports', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  await nav(page, 'expenses');
+  await page.selectOption('#ex-cat', 'Produits de lavage');
+  await page.fill('#ex-label', 'Bidons de <b>lessive</b>');
+  await page.fill('#ex-amount', '4500');
+  await page.click('text=Enregistrer la dépense');
+  const list = page.locator('#expenses-list');
+  await expect(list).toContainText('Bidons de <b>lessive</b>'); // affiché comme du texte
+  await expect(list).toContainText('Produits de lavage');
+  await nav(page, 'reports');
+  await expect(page.locator('#report-content')).toContainText('Dépenses');
+  await nav(page, 'expenses');
+  await page.locator('#expenses-list button', { hasText: 'Annuler' }).first().click();
+  await expect(list).not.toContainText('Bidons');
 });
 
 test('caissier : menus limités à ses droits, peut encaisser une commande', async ({ page }) => {
@@ -207,6 +225,18 @@ test('caissier : menus limités à ses droits, peut encaisser une commande', asy
   const ids = await page.$$eval('#nav button', (bs) => bs.map((b) => b.dataset.page));
   expect(ids).toContain('neworder');
   for (const forbidden of ['settings', 'users', 'catalog', 'activity']) expect(ids).not.toContain(forbidden);
+  // Dépenses : saisie possible, mais seulement ses propres saisies du jour, sans annulation
+  expect(ids).toContain('expenses');
+  await nav(page, 'expenses');
+  await expect(page.locator('#ex-filter')).toBeHidden();
+  await expect(page.locator('#ex-day-wrap')).toBeHidden();
+  await page.fill('#ex-label', 'Ticket de bus');
+  await page.selectOption('#ex-cat', 'Transport');
+  await page.fill('#ex-amount', '500');
+  await page.click('text=Enregistrer la dépense');
+  await expect(page.locator('#expenses-list')).toContainText('Ticket de bus');
+  await expect(page.locator('#expenses-list')).not.toContainText('Bidons');
+  await expect(page.locator('#expenses-list button', { hasText: 'Annuler' })).toHaveCount(0);
   const r = await page.request.put('/api/settings', { data: { shop_name: 'x', kilo_price: 1, default_delay: 1, max_discount_percent: 1 } });
   expect(r.status()).toBe(403);
   await nav(page, 'neworder');
