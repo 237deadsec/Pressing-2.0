@@ -1,27 +1,26 @@
 {
-  "name": "PressingPro — Gestion du Pressing",
-  "short_name": "PressingPro",
-  "description": "Application professionnelle de gestion du pressing",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#0f1117",
-  "theme_color": "#6c5ce7",
-  "orientation": "any",
+  "id": "/",
+  "name": "Light Pressing — Caisse et gestion",
+  "short_name": "Light Pressing",
+  "description": "Caisse, commandes, clients et suivi du pressing",
+  "start_url": "/?source=pwa",
   "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#eef1f7",
+  "theme_color": "#2f5df4",
   "lang": "fr",
+  "dir": "ltr",
   "categories": ["business", "productivity"],
   "icons": [
-    {
-      "src": "/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Nouvelle commande", "short_name": "Nouvelle", "url": "/?page=neworder", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Commandes", "url": "/?page=orders", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

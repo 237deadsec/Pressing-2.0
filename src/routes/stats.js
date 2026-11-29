@@ -19,10 +19,19 @@ router.get('/stats', auth('stats.view'), async (req, res) => {
   for (let i = 6; i >= 0; i--) {
     const d = new Date(); d.setDate(d.getDate() - i);
     const r = await q1("SELECT COALESCE(SUM(total),0)::int ca FROM orders WHERE day=$1 AND status!='annule'", [localDate(d)]);
-    days.push({ label: d.toLocaleDateString('fr-FR', { weekday: 'short', timeZone: APP_TZ }), ca: r.ca });
+    days.push({ label: d.toLocaleDateString('fr-FR', { weekday: 'short', timeZone: APP_TZ }), day: localDate(d), ca: r.ca });
   }
   const byStatus = await qAll('SELECT status, COUNT(*)::int n FROM orders GROUP BY status');
-  res.json({ today, pending, ready, late, due: dueR, days, byStatus });
+  // Tableau de bord : argent réellement reçu aujourd'hui (date du paiement, heure
+  // de Kribi), par mode, et les commandes prêtes qui attendent leur client.
+  const tz = APP_TZ.replace(/'/g, '');
+  const paidToday = await qAll(`SELECT p.method, COALESCE(SUM(p.amount),0)::int v, COUNT(*)::int n FROM payments p
+    JOIN orders o ON o.id=p.order_id
+    WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD')=$1 AND o.status!='annule'
+    GROUP BY p.method`, [t]);
+  const readyList = await qAll(`SELECT id, code, client_name, total, promise_date, day FROM orders
+    WHERE status='pret' ORDER BY day ASC, id ASC LIMIT 6`);
+  res.json({ today, pending, ready, late, due: dueR, days, byStatus, paidToday, readyList });
 });
 
 /* GET /api/late-orders */

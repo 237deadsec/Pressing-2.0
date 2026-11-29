@@ -2,385 +2,41 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PressingPro</title>
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#6c5ce7">
+<meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#090d18" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="PressingPro">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
-<style>
-:root{
-  --pri:#6c5ce7;--pri-d:#5a4bd1;--pri-l:rgba(108,92,231,.15);
-  --ok:#00cec9;--ok-l:rgba(0,206,201,.15);--warn:#fdcb6e;--warn-l:rgba(253,203,110,.15);--err:#ff6b6b;--err-l:rgba(255,107,107,.15);
-  --bg:#0f1117;--bg2:#161822;--card:rgba(255,255,255,.06);--card-border:rgba(255,255,255,.12);
-  --txt:rgba(255,255,255,.92);--txt2:rgba(255,255,255,.65);--brd:rgba(255,255,255,.14);
-  --glass:rgba(255,255,255,.05);--glass-border:rgba(255,255,255,.14);--glass-blur:16px;
-  --radius:16px;--shadow:0 8px 32px rgba(0,0,0,.3);
-  --side-w:260px;--hdr:64px;
-  --glow:0 0 20px rgba(108,92,231,.3);
-  --gradient:linear-gradient(135deg,#6c5ce7,#a29bfe);
-  --gradient-ok:linear-gradient(135deg,#00cec9,#55efc4);
-  --gradient-warn:linear-gradient(135deg,#fdcb6e,#ffeaa7);
-  --gradient-err:linear-gradient(135deg,#ff6b6b,#fab1a0);
-}
-*{box-sizing:border-box;margin:0;padding:0}
-body{
-  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-  background:var(--bg);color:var(--txt);line-height:1.5;overflow-x:hidden;
-  background-image:
-    radial-gradient(ellipse at 20% 50%,rgba(108,92,231,.08) 0%,transparent 50%),
-    radial-gradient(ellipse at 80% 20%,rgba(0,206,201,.06) 0%,transparent 50%),
-    radial-gradient(ellipse at 50% 80%,rgba(253,203,110,.04) 0%,transparent 50%);
-  background-attachment:fixed;
-  min-height:100vh;
-}
-body::before{
-  content:'';position:fixed;inset:0;z-index:-1;
-  background:url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.02'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-}
-a{color:var(--pri);text-decoration:none}
-button{cursor:pointer;font:inherit;border:none;border-radius:12px;padding:8px 16px;transition:all .25s ease}
-input,select,textarea{
-  font:inherit;padding:10px 14px;border:1px solid var(--glass-border);border-radius:12px;width:100%;outline:none;
-  background:rgba(255,255,255,.06);color:var(--txt);transition:all .25s ease;
-  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
-}
-input::placeholder,textarea::placeholder{color:var(--txt2)}
-input:focus,select:focus,textarea:focus{border-color:var(--pri);box-shadow:0 0 0 3px rgba(108,92,231,.2)}
-select option{background:var(--bg2);color:var(--txt)}
-
-.btn{
-  background:var(--gradient);color:#fff;font-weight:600;min-height:44px;min-width:44px;
-  border:none;position:relative;overflow:hidden;letter-spacing:.3px;
-  box-shadow:0 4px 15px rgba(108,92,231,.3);
-}
-.btn:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(108,92,231,.4)}
-.btn:active{transform:translateY(0);box-shadow:0 2px 10px rgba(108,92,231,.3)}
-.btn-o{
-  background:rgba(255,255,255,.06);border:1px solid var(--glass-border);color:var(--txt);
-  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
-}
-.btn-o:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);transform:translateY(-2px)}
-.btn-d{background:linear-gradient(135deg,#ff6b6b,#ee5a24);color:#fff;box-shadow:0 4px 15px rgba(255,107,107,.3)}
-.btn-d:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(255,107,107,.4)}
-.btn-ok{background:var(--gradient-ok);color:#0f1117;font-weight:600;box-shadow:0 4px 15px rgba(0,206,201,.3)}
-.btn-ok:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,206,201,.4)}
-.btn-sm{padding:6px 14px;font-size:.85rem;min-height:36px;border-radius:10px}
-
-/* Layout */
-#app{display:none}
-.header{
-  position:fixed;top:0;left:0;right:0;height:var(--hdr);
-  background:rgba(15,17,23,.8);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-  border-bottom:1px solid var(--glass-border);
-  color:#fff;display:flex;align-items:center;padding:0 20px;z-index:100;gap:12px;
-}
-.header h1{font-size:1.15rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  background:var(--gradient);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
-}
-.hamburger{display:none;background:none;color:#fff;font-size:1.5rem;padding:8px;min-width:44px;min-height:44px;justify-content:center;align-items:center}
-.header-right{margin-left:auto;display:flex;align-items:center;gap:10px}
-.header-right button{
-  background:rgba(255,255,255,.08);color:#fff;font-size:.85rem;border:1px solid rgba(255,255,255,.1);
-  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:10px;
-}
-.header-right button:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.2);transform:translateY(-1px)}
-
-.sidebar{
-  position:fixed;top:var(--hdr);left:0;bottom:0;width:var(--side-w);
-  background:rgba(15,17,23,.7);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-  border-right:1px solid var(--glass-border);overflow-y:auto;z-index:90;transition:transform .3s ease;
-}
-.sidebar nav{padding:10px}
-.sidebar nav button{
-  display:flex;align-items:center;gap:12px;width:100%;padding:12px 16px;border-radius:12px;
-  background:none;color:var(--txt2);font-size:.9rem;text-align:left;min-height:44px;
-  transition:all .25s ease;border:1px solid transparent;
-}
-.sidebar nav button:hover{background:rgba(255,255,255,.06);color:var(--txt);border-color:var(--glass-border)}
-.sidebar nav button.active{
-  background:var(--pri-l);color:#a29bfe;font-weight:600;
-  border-color:rgba(108,92,231,.3);box-shadow:0 0 15px rgba(108,92,231,.15);
-}
-.sidebar nav button .icon{font-size:1.2rem;width:28px;text-align:center}
-.sidebar .role-badge{
-  margin:14px;padding:8px 12px;
-  background:var(--pri-l);border:1px solid rgba(108,92,231,.2);
-  border-radius:10px;font-size:.8rem;color:#a29bfe;text-align:center;font-weight:600;
-}
-
-.main{margin-left:var(--side-w);margin-top:var(--hdr);padding:24px;min-height:calc(100vh - var(--hdr))}
-.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:85;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
-
-@media(max-width:768px){
-  .hamburger{display:flex}
-  .sidebar{transform:translateX(-100%)}
-  .sidebar.open{transform:translateX(0)}
-  .overlay.open{display:block}
-  .main{margin-left:0;padding:14px}
-}
-
-/* Page cards */
-.page{display:none}.page.active{display:block}
-.update-banner{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10000;display:flex;gap:.75rem;align-items:center;background:#1e293b;color:#fff;padding:.6rem .9rem;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:.9rem;max-width:calc(100% - 32px)}
-.update-banner[hidden]{display:none}
-.update-banner button{background:#38bdf8;color:#0f172a;border:0;border-radius:8px;padding:.4rem .8rem;font-weight:600;cursor:pointer}
-.card{
-  background:var(--card);backdrop-filter:blur(var(--glass-blur));-webkit-backdrop-filter:blur(var(--glass-blur));
-  border:1px solid var(--card-border);border-radius:var(--radius);
-  box-shadow:var(--shadow);padding:24px;margin-bottom:20px;
-  transition:all .3s ease;
-}
-.card:hover{border-color:rgba(255,255,255,.12);box-shadow:0 8px 40px rgba(0,0,0,.4)}
-.card h2{font-size:1.15rem;margin-bottom:14px;display:flex;align-items:center;gap:8px;color:var(--txt)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-@media(max-width:600px){.grid2,.grid3,.grid4{grid-template-columns:1fr}}
-
-.stat-card{
-  background:var(--card);backdrop-filter:blur(var(--glass-blur));-webkit-backdrop-filter:blur(var(--glass-blur));
-  border:1px solid var(--card-border);border-radius:var(--radius);
-  padding:20px;text-align:center;transition:all .3s ease;position:relative;overflow:hidden;
-}
-.stat-card::before{
-  content:'';position:absolute;top:0;left:0;right:0;height:3px;
-  background:var(--gradient);border-radius:var(--radius) var(--radius) 0 0;
-}
-.stat-card:hover{transform:translateY(-4px);box-shadow:var(--glow);border-color:rgba(108,92,231,.3)}
-.stat-card .val{font-size:1.7rem;font-weight:800;background:var(--gradient);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
-.stat-card .lbl{font-size:.82rem;color:var(--txt2);margin-top:6px;font-weight:500}
-
-.badge{display:inline-block;padding:4px 12px;border-radius:20px;font-size:.75rem;font-weight:600;border:1px solid transparent}
-.badge-depose{background:rgba(108,92,231,.15);color:#a29bfe;border-color:rgba(108,92,231,.3)}
-.badge-traitement{background:rgba(253,203,110,.15);color:#fdcb6e;border-color:rgba(253,203,110,.3)}
-.badge-pret{background:rgba(0,206,201,.15);color:#55efc4;border-color:rgba(0,206,201,.3)}
-.badge-livre{background:rgba(255,255,255,.08);color:var(--txt2);border-color:var(--glass-border)}
-.badge-annule{background:rgba(255,107,107,.15);color:#ff6b6b;border-color:rgba(255,107,107,.3)}
-
-table{width:100%;border-collapse:collapse;font-size:.9rem}
-th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--brd)}
-th{font-weight:600;color:var(--txt2);font-size:.78rem;text-transform:uppercase;letter-spacing:.8px}
-tr{transition:background .2s ease}
-tr:hover td{background:rgba(255,255,255,.04)}
-@media(max-width:600px){
-  table{font-size:.8rem}th,td{padding:8px 6px}
-  .card{padding:16px;margin-bottom:14px;border-radius:12px}
-  .card h2{font-size:1rem}
-  .stat-card{padding:14px}
-  .stat-card .val{font-size:1.3rem}
-  .stat-card .lbl{font-size:.75rem}
-  .flex.justify-between{flex-wrap:wrap;gap:8px}
-  .btn-sm{padding:5px 10px;font-size:.8rem;min-height:32px}
-  .modal{padding:20px;border-radius:12px;max-width:100%}
-  .modal-overlay{padding:16px 8px}
-  .toast{bottom:12px;right:12px;left:12px;text-align:center;font-size:.85rem;padding:12px 16px}
-  .header h1{font-size:1rem}
-  .header-right button{font-size:.78rem;padding:6px 10px}
-}
-@media(max-width:400px){
-  .main{padding:10px}
-  .grid2,.grid3,.grid4{gap:8px}
-  .stat-card .val{font-size:1.1rem}
-  input,select,textarea{padding:8px 10px;font-size:.9rem}
-}
-
-/* Modal */
-.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:200;justify-content:center;align-items:flex-start;padding:40px 16px;overflow-y:auto;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.modal-overlay.open{display:flex}
-.modal{
-  background:rgba(22,24,34,.95);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
-  border:1px solid var(--glass-border);border-radius:var(--radius);
-  width:100%;max-width:520px;padding:28px;box-shadow:0 16px 48px rgba(0,0,0,.5);animation:slideUp .3s ease;
-}
-@keyframes slideUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
-.modal h3{font-size:1.1rem;margin-bottom:16px;color:var(--txt)}
-.modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:20px}
-.form-group{margin-bottom:14px}
-.form-group label{display:block;font-size:.85rem;font-weight:500;margin-bottom:5px;color:var(--txt2)}
-
-/* Toast */
-.toast{position:fixed;bottom:24px;right:24px;padding:14px 24px;border-radius:14px;color:#fff;font-size:.9rem;z-index:300;animation:slideUp .3s ease;max-width:90vw;
-  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.1);font-weight:500}
-.toast-ok{background:rgba(0,206,201,.85)}.toast-err{background:rgba(255,107,107,.85)}.toast-warn{background:rgba(253,203,110,.85);color:#0f1117}
-
-/* Spinner */
-.spinner{display:inline-block;width:20px;height:20px;border:3px solid var(--brd);border-top-color:var(--pri);border-radius:50%;animation:spin .6s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.loading{text-align:center;padding:40px}.loading .spinner{width:32px;height:32px}
-
-/* Page Impression (public/print.js) */
-#print-layout-card .pl-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,440px);gap:28px;align-items:start}
-#print-layout-card .pl-side{position:sticky;top:84px}
-#print-layout-card .pl-h{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;margin:22px 0 10px;color:var(--txt2)}
-#print-layout-card .pl-h:first-child{margin-top:0}
-#print-layout-card .pl-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 14px;font-size:.88rem}
-#print-layout-card .pl-check{display:flex;align-items:center;gap:8px;margin:0;font-weight:400;cursor:pointer}
-#print-layout-card input[type=checkbox],#print-layout-card input[type=radio]{width:auto;min-width:0;height:auto;margin:0;padding:0;flex:0 0 auto;box-shadow:none}
-#print-layout-card .pl-styles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
-#print-layout-card .pl-style{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--brd);border-radius:14px;cursor:pointer;margin:0}
-#print-layout-card .pl-style:has(input:checked){border-color:var(--pri);box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 25%,transparent)}
-#print-layout-card .pl-style b{display:block;font-size:.95rem}
-#print-layout-card .pl-style small{display:block;font-size:.78rem;color:var(--txt2);margin-top:2px;line-height:1.35}
-@media (max-width:900px){#print-layout-card .pl-layout{grid-template-columns:1fr}#print-layout-card .pl-side{position:static}#print-layout-card .pl-styles{grid-template-columns:1fr}}
-
-/* Print receipt */
-@media print{
-  body *{visibility:hidden}
-  #receipt-print,#receipt-print *{visibility:visible}
-  #receipt-print{position:absolute;top:0;left:0;background:#fff;color:#000}
-  @page{margin:5mm}
-}
-.receipt{font-family:'Courier New',monospace;font-size:13px;max-width:320px;margin:0 auto;color:#000;background:#fff;padding:10px}
-.receipt .center{text-align:center}
-.receipt hr{border:none;border-top:1px dashed #000;margin:6px 0}
-.receipt table{font-size:12px}
-.receipt td,.receipt th{padding:2px 4px;border:none;color:#000}
-
-/* Tabs */
-.tabs{display:flex;gap:0;border-bottom:2px solid var(--brd);margin-bottom:16px;overflow-x:auto}
-.tabs button{
-  padding:10px 20px;background:none;color:var(--txt2);border-bottom:2px solid transparent;
-  margin-bottom:-2px;white-space:nowrap;font-weight:500;min-height:44px;border-radius:0;
-  transition:all .25s ease;
-}
-.tabs button.active{color:#a29bfe;border-bottom-color:#a29bfe}
-.tabs button:hover{color:#a29bfe;background:rgba(108,92,231,.06)}
-
-/* Search */
-.search-bar{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
-.search-bar input,.search-bar select{max-width:220px;min-height:44px}
-@media(max-width:600px){.search-bar input,.search-bar select{max-width:100%}}
-
-/* Pagination */
-.pagination{display:flex;justify-content:center;gap:8px;margin-top:16px}
-.pagination button{min-width:36px;min-height:36px;padding:6px 12px;border-radius:10px;
-  background:var(--glass);border:1px solid var(--glass-border);color:var(--txt)}
-.pagination button:hover{background:rgba(255,255,255,.1);transform:translateY(-1px)}
-
-.text-right{text-align:right}
-.text-center{text-align:center}
-.mt-8{margin-top:8px}
-.mt-16{margin-top:16px}
-.mb-8{margin-bottom:8px}
-.gap-8{gap:8px}
-.flex{display:flex}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.justify-between{justify-content:space-between}
-.w-full{width:100%}
-.hidden{display:none!important}
-.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px;display:inline-block;vertical-align:middle}
-
-/* Glassmorphism scrollbar */
-::-webkit-scrollbar{width:6px}
-::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:3px}
-::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.25)}
-
-/* ═══ P3.5 : Animations & micro-interactions ═══════════════════ */
-
-/* Page transition */
-@keyframes pageFadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
-.page.active{animation:pageFadeIn .35s ease both}
-
-/* Modal close */
-@keyframes slideDown{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(18px)}}
-.modal-overlay.closing{pointer-events:none}
-.modal-overlay.closing .modal{animation:slideDown .25s ease both}
-.modal-overlay.closing{animation:fadeOutBg .25s ease both}
-@keyframes fadeOutBg{from{opacity:1}to{opacity:0}}
-
-/* Toast enter/exit */
-@keyframes toastIn{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:translateX(0)}}
-@keyframes toastOut{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(40px)}}
-.toast{animation:toastIn .35s ease both}
-.toast.toast-exit{animation:toastOut .3s ease both}
-
-/* Card entrance stagger */
-@keyframes cardIn{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
-.page.active .stat-card,.page.active .card{animation:cardIn .4s ease both}
-.page.active .stat-card:nth-child(1),.page.active .card:nth-child(1){animation-delay:.05s}
-.page.active .stat-card:nth-child(2),.page.active .card:nth-child(2){animation-delay:.1s}
-.page.active .stat-card:nth-child(3),.page.active .card:nth-child(3){animation-delay:.15s}
-.page.active .stat-card:nth-child(4),.page.active .card:nth-child(4){animation-delay:.2s}
-.page.active .stat-card:nth-child(5),.page.active .card:nth-child(5){animation-delay:.25s}
-.page.active .stat-card:nth-child(6),.page.active .card:nth-child(6){animation-delay:.3s}
-
-/* Table row stagger */
-@keyframes rowIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:translateX(0)}}
-.page.active table tbody tr{animation:rowIn .3s ease both}
-.page.active table tbody tr:nth-child(1){animation-delay:.05s}
-.page.active table tbody tr:nth-child(2){animation-delay:.08s}
-.page.active table tbody tr:nth-child(3){animation-delay:.11s}
-.page.active table tbody tr:nth-child(4){animation-delay:.14s}
-.page.active table tbody tr:nth-child(5){animation-delay:.17s}
-.page.active table tbody tr:nth-child(6){animation-delay:.2s}
-.page.active table tbody tr:nth-child(n+7){animation-delay:.23s}
-
-/* Button press feedback */
-.btn:active,button.btn-sm:active,.tabs button:active,.pagination button:active{
-  transform:scale(.96)!important;transition:transform .1s ease;
-}
-
-/* Nav button active indicator */
-#nav button{position:relative;overflow:hidden}
-#nav button::after{
-  content:'';position:absolute;bottom:0;left:50%;width:0;height:2px;
-  background:var(--gradient);transition:all .3s ease;transform:translateX(-50%);border-radius:1px;
-}
-#nav button.active::after{width:60%}
-#nav button:hover::after{width:40%}
-
-/* Sidebar slide (enhance existing) */
-.sidebar{transition:transform .3s cubic-bezier(.4,0,.2,1)}
-
-/* Login card entrance */
-@keyframes loginIn{from{opacity:0;transform:scale(.92) translateY(20px)}to{opacity:1;transform:scale(1) translateY(0)}}
-#login-page .card{animation:loginIn .5s ease both}
-
-/* Ripple effect on primary buttons */
-.btn{position:relative;overflow:hidden}
-.btn .ripple{
-  position:absolute;border-radius:50%;background:rgba(255,255,255,.25);
-  transform:scale(0);animation:rippleAnim .5s ease-out;pointer-events:none;
-}
-@keyframes rippleAnim{to{transform:scale(3);opacity:0}}
-
-/* Badge pulse for alert counts */
-@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
-.stat-card:hover .val{animation:pulse .8s ease infinite}
-
-/* Smooth focus ring */
-input:focus,select:focus,textarea:focus{
-  transition:box-shadow .2s ease,border-color .2s ease;
-}
-
-/* Reduce motion preference */
-@media(prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
-}
-</style>
+<link rel="preload" href="/fonts/jakarta.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/app.css">
+<script>/* thème choisi avant le premier rendu (évite un flash) */try{var t=localStorage.getItem("lp_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
 
+<div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
 <!-- LOGIN -->
-<div id="login" style="display:flex;justify-content:center;align-items:center;min-height:100vh;padding:16px">
-  <div class="card" style="max-width:380px;width:100%">
-    <div class="text-center mb-8"><span style="font-size:2.5rem">&#128084;</span></div>
-    <h2 class="text-center" style="margin-bottom:20px">PressingPro</h2>
-    <div id="login-error" style="display:none;background:var(--err-l);color:var(--err);padding:10px;border-radius:12px;margin-bottom:12px;font-size:.9rem"></div>
-    <div class="form-group"><label>Identifiant</label><input id="l-user" autocomplete="username" autofocus></div>
-    <div class="form-group"><label>Mot de passe</label><input id="l-pwd" type="password" autocomplete="current-password"></div>
-    <button class="btn w-full" onclick="doLogin()" id="l-btn">Connexion</button>
-  </div>
+<div id="login">
+  <form class="card login-card reveal" onsubmit="event.preventDefault();doLogin()">
+    <div class="brand-mark"><svg class="svg-i" viewBox="0 0 24 24"><path d="M12 3c3 4 6 7.2 6 10.5a6 6 0 0 1-12 0C6 10.2 9 7 12 3z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/></svg></div>
+    <div><h2>Bon retour</h2><p class="lead">Connectez-vous pour ouvrir la caisse.</p></div>
+    <div id="login-error" class="alert-box" style="display:none"></div>
+    <div class="form-group"><label for="l-user">Identifiant</label><input id="l-user" autocomplete="username" autocapitalize="none" autofocus></div>
+    <div class="form-group"><label for="l-pwd">Mot de passe</label><input id="l-pwd" type="password" autocomplete="current-password"></div>
+    <button class="btn w-full" type="submit" id="l-btn">Se connecter</button>
+  </form>
 </div>
-
 <!-- CHANGE PASSWORD -->
 <div id="chpwd-modal" class="modal-overlay">
   <div class="modal">
-    <h3>&#128274; Changement de mot de passe obligatoire</h3>
-    <div id="chpwd-error" style="display:none;background:var(--err-l);color:var(--err);padding:10px;border-radius:12px;margin-bottom:12px;font-size:.9rem"></div>
+    <h3>Choisissez votre mot de passe</h3>
+    <div id="chpwd-error" class="alert-box" style="display:none"></div>
     <div class="form-group"><label>Mot de passe actuel</label><input id="ch-cur" type="password"></div>
     <div class="form-group"><label>Nouveau mot de passe (6+ caractères)</label><input id="ch-new" type="password"></div>
     <div class="form-group"><label>Confirmer</label><input id="ch-conf" type="password"></div>
@@ -390,32 +46,67 @@ input:focus,select:focus,textarea:focus{
 
 <!-- APP -->
 <div id="app">
-  <header class="header">
-    <button class="hamburger" onclick="toggleSidebar()">&#9776;</button>
-    <h1 id="shop-title">PressingPro</h1>
-    <div class="header-right">
-      <span id="user-badge" style="font-size:.85rem"></span>
-      <button class="btn-sm" onclick="doLogout()">Déconnexion</button>
-    </div>
-  </header>
   <div class="overlay" id="overlay" onclick="toggleSidebar()"></div>
   <aside class="sidebar" id="sidebar">
-    <div class="role-badge" id="role-badge"></div>
-    <nav id="nav"></nav>
+    <div class="brand">
+      <div class="brand-mark"><svg class="svg-i" viewBox="0 0 24 24"><path d="M12 3c3 4 6 7.2 6 10.5a6 6 0 0 1-12 0C6 10.2 9 7 12 3z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/></svg></div>
+      <div class="brand-txt"><h1 id="shop-title">PressingPro</h1><small>Gestion du pressing</small></div>
+    </div>
+    <nav id="nav" aria-label="Navigation principale"></nav>
+    <div class="side-foot">
+      <div class="user-card"><div class="avatar" id="user-avatar"></div><div class="who"><span id="user-badge"></span><span class="role-badge" id="role-badge"></span></div></div>
+      <div class="side-actions">
+        <button class="btn-ghost" id="install-btn" onclick="installApp()" hidden title="Installer l'application"><svg class="svg-i" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>Installer</button>
+        <button class="btn-ghost" id="theme-btn" onclick="toggleTheme()" title="Thème clair / sombre"><svg class="svg-i" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg>Thème</button>
+        <button class="btn-ghost" onclick="doLogout()"><svg class="svg-i" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Déconnexion</button>
+      </div>
+    </div>
   </aside>
+  <div class="shell">
+  <header class="topbar" id="topbar">
+    <button class="hamburger" onclick="toggleSidebar()" aria-label="Menu"><svg class="svg-i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="ttl"><div id="page-title">Tableau de bord</div><div id="page-sub"></div></div>
+    <div class="actions">
+      <button class="btn" id="cta-new" onclick="nav('neworder')"><svg class="svg-i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="cta-label">Nouvelle commande</span></button>
+    </div>
+  </header>
   <main class="main" id="main-content">
 
     <!-- DASHBOARD -->
     <div class="page" id="p-dashboard">
-      <div class="grid4" id="dash-stats"></div>
-      <div id="dash-alerts" style="margin-top:16px"></div>
-      <div class="card mt-16"><h2>&#128200; CA 7 derniers jours</h2><canvas id="dash-chart" height="180"></canvas></div>
+      <div class="dash-hello"><div><h2 id="dash-greet">Bonjour</h2><p id="dash-date"></p></div></div>
+      <div class="kpis" id="dash-stats"></div>
+      <div class="dash-grid">
+        <div>
+          <div class="card">
+            <div class="card-head"><div><h2>Chiffre d'affaires</h2><div class="card-sub">7 derniers jours · commandes enregistrées</div></div><div class="card-sub" id="dash-week-total"></div></div>
+            <div class="chart" id="dash-chart"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div><h2>Où en sont les commandes</h2><div class="card-sub">Cliquez une étape pour voir la liste</div></div></div>
+            <div class="pipe" id="dash-pipe"></div>
+          </div>
+        </div>
+        <div>
+          <div class="card" id="dash-alerts-card">
+            <div class="card-head"><div><h2>En retard</h2><div class="card-sub">Date de retrait dépassée</div></div><span id="dash-late-n"></span></div>
+            <div id="dash-alerts"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div><h2>Encaissé aujourd'hui</h2><div class="card-sub">Par mode de paiement</div></div></div>
+            <div id="dash-pay"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div><h2>Prêtes, en attente du client</h2><div class="card-sub">Les plus anciennes d'abord</div></div><span id="dash-ready-n"></span></div>
+            <div id="dash-ready"></div>
+          </div>
+        </div>
+      </div>
     </div>
-
     <!-- NOUVELLE COMMANDE -->
     <div class="page" id="p-neworder">
       <div class="card">
-        <h2>&#129534; Nouvelle commande</h2>
+        <h2>Nouvelle commande</h2>
         <div class="tabs" id="order-type-tabs">
           <button class="active" onclick="setOrderType('article')">Par article</button>
           <button onclick="setOrderType('kilo')">Au kilo</button>
@@ -429,9 +120,9 @@ input:focus,select:focus,textarea:focus{
 
         <!-- Articles -->
         <div id="article-section">
-          <div id="catalog-grid" class="grid4 mb-8" style="gap:8px"></div>
+          <div id="catalog-grid" class="mb-8"></div>
           <div id="cart-section" class="hidden">
-            <h3 style="font-size:.95rem;margin-bottom:8px">&#128722; Panier</h3>
+            <h3 style="font-size:.95rem;margin-bottom:8px">Panier</h3>
             <table><thead><tr><th>Article</th><th>Qté</th><th>Prix</th><th></th></tr></thead><tbody id="cart-body"></tbody></table>
           </div>
         </div>
@@ -481,7 +172,7 @@ input:focus,select:focus,textarea:focus{
     <!-- COMMANDES -->
     <div class="page" id="p-orders">
       <div class="card">
-        <h2>&#128203; Commandes</h2>
+        <h2>Commandes</h2>
         <div class="search-bar">
           <input id="os-q" placeholder="Rechercher…" style="flex:1">
           <select id="os-status"><option value="all">Tous statuts</option><option value="depose">Déposé</option><option value="traitement">Traitement</option><option value="pret">Prêt</option><option value="livre">Livré</option><option value="annule">Annulé</option></select>
@@ -502,7 +193,7 @@ input:focus,select:focus,textarea:focus{
       <!-- Liste clients -->
       <div class="card" id="clients-list-card">
         <div class="flex justify-between items-center mb-8">
-          <h2>&#128101; Clients</h2>
+          <h2>Clients</h2>
           <div style="display:flex;gap:8px;align-items:center">
             <button class="btn btn-sm" id="btn-add-client" onclick="newClientModal()" style="display:none">+ Nouveau</button>
             <input id="clients-search-input" placeholder="Rechercher..." style="width:200px" oninput="filterClientsTable()">
@@ -542,7 +233,7 @@ input:focus,select:focus,textarea:focus{
     <div class="page" id="p-creances">
       <div class="card">
         <div class="flex justify-between items-center mb-8">
-          <h2>&#128176; Créances</h2>
+          <h2>Créances</h2>
           <div id="creances-summary" style="font-size:.9rem;opacity:.8"></div>
         </div>
         <div style="overflow-x:auto"><table><thead><tr><th>Client</th><th>Téléphone</th><th class="text-right">Commandes</th><th class="text-right">Total</th><th class="text-right">Payé</th><th class="text-right" style="color:var(--warn)">Dû</th><th>Actions</th></tr></thead><tbody id="creances-body"></tbody></table></div>
@@ -553,7 +244,7 @@ input:focus,select:focus,textarea:focus{
     <div class="page" id="p-catalog">
       <div class="card">
         <div class="flex justify-between items-center mb-8">
-          <h2>&#127991;&#65039; Catalogue</h2>
+          <h2>Catalogue</h2>
           <button class="btn btn-sm" onclick="showCatalogModal()">+ Ajouter</button>
         </div>
         <div style="overflow-x:auto"><table><thead><tr><th></th><th>Article</th><th>Catégorie</th><th>Prix</th><th>Express</th><th></th></tr></thead><tbody id="catalog-body"></tbody></table></div>
@@ -564,7 +255,7 @@ input:focus,select:focus,textarea:focus{
     <div class="page" id="p-subscriptions">
       <div class="card">
         <div class="flex justify-between items-center mb-8">
-          <h2>&#127915; Abonnements</h2>
+          <h2>Abonnements</h2>
           <button class="btn btn-sm" onclick="showSubModal()">+ Nouvel abonnement</button>
         </div>
         <div style="overflow-x:auto"><table><thead><tr><th>Client</th><th>Formule</th><th>Utilisé</th><th>Montant</th><th>Fin</th><th>Statut</th><th></th></tr></thead><tbody id="subs-body"></tbody></table></div>
@@ -574,7 +265,7 @@ input:focus,select:focus,textarea:focus{
     <!-- DÉPENSES (P4.1) -->
     <div class="page" id="p-expenses">
       <div class="card">
-        <h2>&#128184; Dépenses</h2>
+        <h2>Dépenses</h2>
         <div class="grid3 mt-8">
           <div class="form-group"><label>Catégorie</label><select id="ex-cat"></select></div>
           <div class="form-group"><label>Libellé</label><input id="ex-label" maxlength="200" placeholder="ex. 2 bidons de lessive"></div>
@@ -596,7 +287,7 @@ input:focus,select:focus,textarea:focus{
     <!-- RAPPORTS -->
     <div class="page" id="p-reports">
       <div class="card">
-        <h2>&#128202; Rapports</h2>
+        <h2>Rapports</h2>
         <div class="search-bar">
           <input id="rp-from" type="date"> <span style="padding:8px">→</span> <input id="rp-to" type="date">
           <button class="btn btn-sm" onclick="loadReports()">Générer</button>
@@ -610,7 +301,7 @@ input:focus,select:focus,textarea:focus{
     <!-- PARAMÈTRES -->
     <div class="page" id="p-settings">
       <div class="card">
-        <h2>&#9881;&#65039; Paramètres</h2>
+        <h2>Paramètres</h2>
         <div class="grid2">
           <div class="form-group"><label>Nom du pressing</label><input id="s-name"></div>
           <div class="form-group"><label>Adresse</label><input id="s-addr"></div>
@@ -741,7 +432,7 @@ input:focus,select:focus,textarea:focus{
     <div class="page" id="p-users">
       <div class="card">
         <div class="flex justify-between items-center mb-8">
-          <h2>&#128100; Utilisateurs</h2>
+          <h2>Utilisateurs</h2>
           <button class="btn btn-sm" onclick="showUserModal()">+ Ajouter</button>
         </div>
         <div style="overflow-x:auto"><table><thead><tr><th>Identifiant</th><th>Nom</th><th>Rôle</th><th>Actif</th><th></th></tr></thead><tbody id="users-body"></tbody></table></div>
@@ -749,7 +440,7 @@ input:focus,select:focus,textarea:focus{
       <!-- P3.2 — Permissions fines -->
       <div class="card" style="margin-top:1rem">
         <div class="flex justify-between items-center mb-8">
-          <h2>🔐 Permissions par rôle</h2>
+          <h2>Permissions par rôle</h2>
           <button class="btn btn-sm" onclick="savePermissions()">💾 Enregistrer</button>
         </div>
         <p style="opacity:.7;font-size:.85rem;margin-bottom:1rem">Cochez ou décochez pour personnaliser les accès de chaque rôle. Le gérant conserve toujours tous les droits.</p>
@@ -760,7 +451,7 @@ input:focus,select:focus,textarea:focus{
     <!-- P2.4 — Journal d'activités -->
     <div class="page" id="p-activity">
       <div class="card">
-        <h2>📜 Journal d'activités</h2>
+        <h2>Journal d'activités</h2>
         <div style="display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0">
           <select id="act-action" class="input" style="width:auto;min-width:140px" onchange="actPage=1;loadActivityLog()">
             <option value="">— Action —</option>
@@ -800,6 +491,8 @@ input:focus,select:focus,textarea:focus{
     </div>
 
   </main>
+  </div>
+  <nav class="tabbar" id="tabbar" aria-label="Raccourcis"></nav>
 </div>
 
 <!-- MODALS -->

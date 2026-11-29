@@ -34,9 +34,17 @@ const SW_JS = readPublic('sw.js') || '';
 // factures (impression Epson), séparé d'app.js pour limiter les conflits.
 const SCRIPTS = ['app.js', 'print.js'];
 const JS = Object.fromEntries(SCRIPTS.map((n) => [n, readPublic(n)]));
+// Feuilles de style servies et versionnées comme les scripts (même problème de cache).
+const CSS = {};
+for (const f of ['tokens.css', 'app.css']) CSS[f] = readPublic('css/' + f) || '';
+let FONT = null;
+for (const dir of [path.join(__dirname, '..', 'public'), path.resolve('public')]) {
+  try { FONT = fs.readFileSync(path.join(dir, 'fonts', 'jakarta.woff2')); break; } catch { /* essai suivant */ }
+}
 
 const hash = crypto.createHash('sha256').update(RAW_INDEX || '');
 for (const n of SCRIPTS) hash.update('\0').update(JS[n] || '');
+for (const f of Object.keys(CSS)) hash.update('\0').update(CSS[f]);
 const APP_VERSION = hash.update('\0').update(SW_JS).digest('hex').slice(0, 12);
 
 let INDEX_HTML = RAW_INDEX;
@@ -48,6 +56,7 @@ for (const n of SCRIPTS) {
     (n === 'app.js' ? `<script>window.APP_VERSION=${JSON.stringify(APP_VERSION)};</script>\n` : '') +
     `<script src="/${n}?v=${APP_VERSION}"></script>`);
 }
+if (INDEX_HTML) INDEX_HTML = INDEX_HTML.replace(/href="\/css\/(tokens|app)\.css"/g, (_m, f) => `href="/css/${f}.css?v=${APP_VERSION}"`);
 
 function sendIndex(_req, res) {
   if (!INDEX_HTML) return res.status(500).send('Application unavailable');
@@ -65,6 +74,18 @@ for (const n of SCRIPTS) {
     res.type('application/javascript').send(JS[n]);
   });
 }
+router.get('/css/:file', (req, res, next) => {
+  const css = CSS[req.params.file];
+  if (css === undefined) return next();
+  res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.type('text/css').send(css);
+});
+router.get('/fonts/jakarta.woff2', (_req, res) => {
+  if (!FONT) return res.status(404).end();
+  // Le fichier ne change jamais sous ce nom (en changer = changer de nom).
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.type('font/woff2').send(FONT);
+});
 router.get('/api/version', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ version: APP_VERSION });
