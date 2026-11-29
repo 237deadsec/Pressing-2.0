@@ -162,6 +162,11 @@ let PAGES = [{
     label: "Abonnements",
     perm: "subscriptions.view"
 }, {
+    id: "cash",
+    icon: "🧮",
+    label: "Caisse du jour",
+    perm: "cash.close"
+}, {
     id: "expenses",
     icon: "💸",
     label: "Dépenses",
@@ -207,7 +212,7 @@ function nav(e) {
     currentPage = e, $$(".page").forEach(t => t.classList.remove("active"));
     window.scrollTo(0, 0);
     var t = $("p-" + e);
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "cash" === e && initCash()
 }
 
 function toggleSidebar() {
@@ -1153,7 +1158,8 @@ const PERM_LABELS = {
   'stats.view': 'Voir statistiques', 'reports.view': 'Voir rapports', 'reports.export': 'Exporter rapports',
   'creances.view': 'Voir créances', 'settings.manage': 'Gérer paramètres',
   'users.manage': 'Gérer utilisateurs', 'activity.view': 'Voir journal', 'backup.create': 'Sauvegardes',
-  'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense'
+  'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense',
+  'cash.close': 'Clôturer la caisse du jour', 'cash.view': 'Voir les caisses passées'
 };
 
 let PERMS_DATA = null;
@@ -1496,6 +1502,86 @@ async function deleteExpense(id) {
     if (!confirm("Annuler cette dépense ? Elle restera visible dans le journal d'activité.")) return;
     try { await api("/api/expenses/" + id, "DELETE"); toast("Dépense annulée", "ok"); loadExpenses(); }
     catch (e) { toast(e.message, "err") }
+}
+
+/* ══════ SECTION 14f : CLÔTURE DE CAISSE (P4.0) ═════════════════ */
+
+function initCash() {
+    const canView = hasPerm("cash.view");
+    $("cash-day-wrap").style.display = canView ? "" : "none";
+    $("cash-history-card").style.display = canView ? "" : "none";
+    if (!$("cash-day").value) $("cash-day").value = localDay();
+    $("cash-day").max = localDay();
+    loadCash();
+    if (canView) loadCashHistory();
+}
+
+async function loadCash() {
+    try {
+        const qs = hasPerm("cash.view") ? "?day=" + $("cash-day").value : "";
+        const d = await api("/api/cash" + qs);
+        let h = `<div class="grid3 mt-16">
+          <div class="stat-card"><div class="val">${fmt(d.cash)}</div><div class="lbl">Reçu en espèces</div></div>
+          <div class="stat-card"><div class="val">${fmt(d.expenses_cash)}</div><div class="lbl">Dépenses payées en espèces</div></div>
+          <div class="stat-card"><div class="val" id="cash-expected">${fmt(d.expected_cash)}</div><div class="lbl">Attendu dans la caisse</div></div>
+          <div class="stat-card"><div class="val">${fmt(d.momo)}</div><div class="lbl">Reçu en Mobile Money</div></div>
+        </div>`;
+        if (d.cancelled && d.cancelled.n) h += `<p class="mt-8" style="color:var(--warn,orange)">⚠️ ${d.cancelled.n} paiement(s) du jour (${fmt(d.cancelled.v)}) concernent des commandes annulées depuis : vérifiez s'ils ont été remboursés.</p>`;
+        h += `<h3 class="mt-16">Par caissier</h3><table><thead><tr><th>Utilisateur</th><th>Paiements</th><th class="text-right">Espèces</th><th class="text-right">Mobile Money</th></tr></thead><tbody>`;
+        if (!d.byUser.length) h += `<tr><td colspan="4" style="text-align:center;opacity:.75">Aucun paiement ce jour</td></tr>`;
+        d.byUser.forEach(u => { h += `<tr><td>${esc(u.user)}</td><td>${u.n}</td><td class="text-right">${fmt(u.cash)}</td><td class="text-right">${fmt(u.momo)}</td></tr>`; });
+        h += "</tbody></table>";
+        const c = d.closing;
+        if (c) {
+            const col = c.diff === 0 ? "var(--ok,green)" : "var(--err)";
+            h += `<div class="card mt-16"><h3>✅ Journée clôturée par ${esc(c.created_by)}</h3>
+              <p>Attendu ${fmt(c.expected_cash)} · Compté ${fmt(c.counted_cash)} · <b style="color:${col}">Écart ${c.diff > 0 ? "+" : ""}${fmt(c.diff)}</b></p>
+              ${c.note ? `<p>Remarque : ${esc(c.note)}</p>` : ""}
+              ${d.expected_cash !== c.expected_cash ? `<p style="color:var(--err)">⚠️ Des opérations ont été enregistrées après la clôture : l'attendu est maintenant de ${fmt(d.expected_cash)}.</p>` : ""}</div>`;
+            $("cash-close-form").style.display = "none";
+        } else {
+            $("cash-close-form").style.display = "";
+        }
+        $("cash-content").innerHTML = h;
+        cashExpected = d.expected_cash;
+        updateCashDiff();
+    } catch (e) { toast(e.message, "err") }
+}
+
+let cashExpected = 0;
+function updateCashDiff() {
+    const v = $("cash-counted").value;
+    if (v === "") { $("cash-diff").textContent = ""; return; }
+    const diff = Math.round(+v) - cashExpected;
+    $("cash-diff").textContent = diff === 0 ? "Pas d'écart" : "Écart : " + (diff > 0 ? "+" : "") + fmt(diff);
+    $("cash-diff").style.color = diff === 0 ? "var(--ok,green)" : "var(--err)";
+}
+
+async function closeCash() {
+    const counted = $("cash-counted").value;
+    if (counted === "") return toast("Saisissez le montant compté", "err");
+    const body = { counted_cash: +counted, note: $("cash-note").value.trim() };
+    if (hasPerm("cash.view")) body.day = $("cash-day").value;
+    if (!confirm("Clôturer la journée ? La clôture ne pourra plus être modifiée.")) return;
+    try {
+        await api("/api/cash/close", "POST", body);
+        $("cash-counted").value = ""; $("cash-note").value = "";
+        toast("Caisse clôturée", "ok");
+        loadCash();
+        if (hasPerm("cash.view")) loadCashHistory();
+    } catch (e) { toast(e.message, "err") }
+}
+
+async function loadCashHistory() {
+    try {
+        const rows = await api("/api/cash/history");
+        let h = `<table><thead><tr><th>Jour</th><th>Par</th><th class="text-right">Attendu</th><th class="text-right">Compté</th><th class="text-right">Écart</th><th>Remarque</th></tr></thead><tbody>`;
+        if (!rows.length) h += `<tr><td colspan="6" style="text-align:center;opacity:.75">Aucune clôture</td></tr>`;
+        rows.forEach(c => {
+            h += `<tr><td>${esc(c.day)}</td><td>${esc(c.created_by)}</td><td class="text-right">${fmt(c.expected_cash)}</td><td class="text-right">${fmt(c.counted_cash)}</td><td class="text-right" style="color:${c.diff === 0 ? "inherit" : "var(--err)"}">${c.diff > 0 ? "+" : ""}${fmt(c.diff)}</td><td>${esc(c.note || "")}</td></tr>`;
+        });
+        $("cash-history").innerHTML = h + "</tbody></table>";
+    } catch (e) { toast(e.message, "err") }
 }
 
 /* ══════ SECTION 15 : MODAL & ÉCOUTEURS GLOBAUX ══════════════════ */

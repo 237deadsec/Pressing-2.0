@@ -5,7 +5,7 @@ const { hashPwd } = require('./auth');
 const { IS_PROD } = require('./config');
 
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
-  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses'];
+  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'cash_closings'];
 
 // ── Connection ──────────────────────────────────────────────────
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -221,6 +221,14 @@ async function initDB() {
     created_at TEXT NOT NULL, created_by TEXT NOT NULL,
     deleted_at TEXT, deleted_by TEXT
   )`)) await q('CREATE INDEX ix_expenses_day ON expenses(day)');
+
+  // P4.0 — clôtures de caisse : une par jour, jamais modifiée.
+  await createTable('cash_closings', `CREATE TABLE cash_closings(
+    id SERIAL PRIMARY KEY, day TEXT NOT NULL UNIQUE,
+    expected_cash INTEGER NOT NULL, counted_cash INTEGER NOT NULL CHECK(counted_cash >= 0),
+    diff INTEGER NOT NULL, momo INTEGER NOT NULL DEFAULT 0, expenses_cash INTEGER NOT NULL DEFAULT 0,
+    note TEXT DEFAULT '', created_at TEXT NOT NULL, created_by TEXT NOT NULL
+  )`);
 
   // Anti-bruteforce partagé entre instances (voir src/loginAttempts.js).
   // RLS activée sans policy, comme les autres tables : seul le rôle

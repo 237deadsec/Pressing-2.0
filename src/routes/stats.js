@@ -63,8 +63,15 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
     WHERE o.status!='annule' AND o.total > COALESCE(p.t,0) ORDER BY o.id`);
   for (const c of credits) { c.balance = c.total - c.paid_total; if (c.items && typeof c.items === 'string') c.items = JSON.parse(c.items); }
   const cancelled = await q1("SELECT COUNT(*)::int n, COALESCE(SUM(total),0)::int v FROM orders WHERE day BETWEEN $1 AND $2 AND status='annule'", [from, to]);
+  // Encaissements = paiements REÇUS pendant la période (date du paiement à
+  // l'heure de Kribi). Avant, on prenait les paiements des commandes créées
+  // dans la période : un solde réglé aujourd'hui pour une commande du mois
+  // dernier n'apparaissait pas dans les encaissements du jour.
+  const tz = APP_TZ.replace(/'/g, '');
   const encaissements = await q1(`SELECT COALESCE(SUM(p.amount),0)::int total FROM payments p
-    JOIN orders o ON o.id=p.order_id WHERE o.day BETWEEN $1 AND $2 AND o.status!='annule'`, [from, to]);
+    JOIN orders o ON o.id=p.order_id
+    WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD') BETWEEN $1 AND $2
+      AND o.status!='annule'`, [from, to]);
   // P4.1 — dépenses de la période, visibles seulement avec le droit correspondant.
   const expenses = hasPermission(req.user.role, 'expenses.view')
     ? (await q1('SELECT COALESCE(SUM(amount),0)::int total FROM expenses WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2', [from, to])).total
