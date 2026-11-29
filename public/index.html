@@ -212,6 +212,21 @@ tr:hover td{background:rgba(255,255,255,.04)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .loading{text-align:center;padding:40px}.loading .spinner{width:32px;height:32px}
 
+/* Page Impression (public/print.js) */
+#print-layout-card .pl-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,440px);gap:28px;align-items:start}
+#print-layout-card .pl-side{position:sticky;top:84px}
+#print-layout-card .pl-h{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;margin:22px 0 10px;color:var(--txt2)}
+#print-layout-card .pl-h:first-child{margin-top:0}
+#print-layout-card .pl-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 14px;font-size:.88rem}
+#print-layout-card .pl-check{display:flex;align-items:center;gap:8px;margin:0;font-weight:400;cursor:pointer}
+#print-layout-card input[type=checkbox],#print-layout-card input[type=radio]{width:auto;min-width:0;height:auto;margin:0;padding:0;flex:0 0 auto;box-shadow:none}
+#print-layout-card .pl-styles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+#print-layout-card .pl-style{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--brd);border-radius:14px;cursor:pointer;margin:0}
+#print-layout-card .pl-style:has(input:checked){border-color:var(--pri);box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 25%,transparent)}
+#print-layout-card .pl-style b{display:block;font-size:.95rem}
+#print-layout-card .pl-style small{display:block;font-size:.78rem;color:var(--txt2);margin-top:2px;line-height:1.35}
+@media (max-width:900px){#print-layout-card .pl-layout{grid-template-columns:1fr}#print-layout-card .pl-side{position:static}#print-layout-card .pl-styles{grid-template-columns:1fr}}
+
 /* Print receipt */
 @media print{
   body *{visibility:hidden}
@@ -508,6 +523,21 @@ input:focus,select:focus,textarea:focus{
       </div>
     </div>
 
+    <!-- FACTURES (historique, réimpression) -->
+    <div class="page" id="p-invoices">
+      <div class="card">
+        <h2>&#129534; Factures</h2>
+        <div class="search-bar">
+          <input id="inv-q" placeholder="N° de facture, code, client ou téléphone" onkeydown="if(event.key==='Enter'){invoicesPage=1;loadInvoices()}">
+          <input id="inv-from" type="date" aria-label="Du"> <span style="padding:8px">→</span> <input id="inv-to" type="date" aria-label="Au">
+          <button class="btn btn-sm" onclick="invoicesPage=1;loadInvoices()">Rechercher</button>
+        </div>
+        <div id="inv-summary" style="color:var(--txt2);font-size:.85rem;margin-bottom:8px"></div>
+        <div style="overflow-x:auto"><table><thead><tr><th>N° facture</th><th>Date</th><th>Commande</th><th>Client</th><th class="text-right">Montant</th><th class="text-right">Reste</th><th></th></tr></thead><tbody id="invoices-body"></tbody></table></div>
+        <div id="invoices-pag" class="flex gap-8 items-center" style="justify-content:center;margin-top:10px"></div>
+      </div>
+    </div>
+
     <!-- CRÉANCES -->
     <div class="page" id="p-creances">
       <div class="card">
@@ -590,35 +620,119 @@ input:focus,select:focus,textarea:focus{
           <div class="form-group"><label>Délai par défaut (jours)</label><input id="s-delay" type="number"></div>
           <div class="form-group"><label>Plafond remise (%)</label><input id="s-maxdisc" type="number" min="0" max="100"></div>
         </div>
-
-        <hr style="margin:20px 0;border:none;border-top:1px solid var(--brd)">
-        <h3 style="margin-bottom:12px">&#129534; Format de facture</h3>
-        <div class="grid2">
-          <div class="form-group"><label>Format papier</label>
-            <select id="s-invoice-fmt">
-              <option value="A6">A6 (105 × 148 mm)</option>
-              <option value="A5">A5 (148 × 210 mm)</option>
-              <option value="A4">A4 (210 × 297 mm)</option>
-            </select>
-          </div>
-          <div class="form-group"><label>Logo</label>
-            <div class="flex gap-8 items-center">
-              <input type="file" id="s-logo-file" accept="image/*" onchange="previewLogo(this)" style="max-width:200px">
-              <button class="btn-sm btn-d" onclick="removeLogo()" title="Supprimer le logo">&#10005;</button>
-            </div>
-            <div id="s-logo-preview" style="margin-top:8px"></div>
-          </div>
-        </div>
-        <div class="form-group"><label>En-tête personnalisé (texte libre, affiché sous le nom/logo)</label>
-          <textarea id="s-invoice-header" rows="3" placeholder="Ex: RC: ... / NIU: ... / Boîte Postale ..."></textarea>
-        </div>
-        <div class="form-group"><label>Pied de facture</label>
-          <input id="s-invoice-footer" placeholder="Merci de votre confiance !">
-        </div>
+        <p style="color:var(--txt2);font-size:.85rem;margin-top:8px">Logo, en-tête, pied de page et formats des bons et factures :
+          <a href="#" onclick="nav('print');return false">page Impression</a>.</p>
 
         <div class="actions mt-16">
           <a href="/api/backup" class="btn btn-o btn-sm" download>&#128190; Sauvegarde JSON</a>
           <button class="btn" onclick="saveSettings()">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- IMPRESSION : identité imprimée, modèles et mise en page — rendu : public/print.js -->
+    <div class="page" id="p-print">
+      <div class="card" id="print-layout-card">
+        <div class="flex justify-between items-center mb-8" style="flex-wrap:wrap;gap:8px">
+          <h2>&#128424;&#65039; Impression</h2>
+          <div class="flex gap-8">
+            <button class="btn-o btn-sm" onclick="printLayoutPreview()">&#128424; Imprimer l'aperçu</button>
+            <button class="btn btn-sm" onclick="savePrintLayout()">Enregistrer</button>
+          </div>
+        </div>
+        <p style="color:var(--txt2);font-size:.85rem;margin-bottom:16px">Bons, factures et récapitulatifs en A4, A5 ou ticket 80 mm. Tout ce que vous modifiez ici apparaît aussitôt dans l'aperçu.</p>
+        <div class="pl-layout">
+          <div class="pl-form">
+            <h3 class="pl-h">Identité sur les documents</h3>
+            <div class="grid2">
+              <div class="form-group"><label>Nom du pressing</label><input id="pi-name" maxlength="80"></div>
+              <div class="form-group"><label>Téléphones</label><input id="pi-phone" maxlength="80" placeholder="696 52 86 10 / 672 38 08 03"></div>
+              <div class="form-group"><label>Adresse</label><input id="pi-addr" maxlength="160"></div>
+              <div class="form-group"><label>E-mail ou site</label><input id="pi-email" maxlength="120" placeholder="contact@…"></div>
+              <div class="form-group"><label>NIU</label><input id="pi-niu" maxlength="40"></div>
+              <div class="form-group"><label>RCCM</label><input id="pi-rccm" maxlength="60"></div>
+            </div>
+            <div class="form-group"><label>Logo</label>
+              <div class="flex gap-8 items-center">
+                <input type="file" id="s-logo-file" accept="image/*" onchange="previewLogo(this)" style="max-width:220px">
+                <button class="btn-sm btn-d" onclick="removeLogo()" title="Supprimer le logo">&#10005;</button>
+              </div>
+              <div id="s-logo-preview" style="margin-top:8px"></div>
+            </div>
+            <div class="form-group"><label>Texte libre sous l'en-tête</label>
+              <textarea id="s-invoice-header" rows="2" maxlength="500" placeholder="Ex : Boîte postale, horaires d'ouverture…"></textarea></div>
+            <div class="form-group"><label>Pied de page</label>
+              <input id="s-invoice-footer" maxlength="300" placeholder="Merci de votre confiance !"></div>
+            <div class="form-group"><label>Conditions (bon et facture)</label>
+              <textarea id="pl-conditions" rows="2" maxlength="600" placeholder="Ex : Les vêtements non retirés après 30 jours ne sont plus sous notre responsabilité."></textarea></div>
+
+            <h3 class="pl-h">Modèle</h3>
+            <div class="pl-styles" role="radiogroup" aria-label="Style des documents">
+              <label class="pl-style"><input type="radio" name="pl-style" value="sobre">
+                <span><b>Sobre</b><small>Noir et blanc, filets nets. Pour l'Epson LQ-590 et les imprimantes ticket.</small></span></label>
+              <label class="pl-style"><input type="radio" name="pl-style" value="couleur">
+                <span><b>Couleur</b><small>Bandeau et accents aux couleurs de l'app. Pour une laser, une jet d'encre ou un PDF.</small></span></label>
+            </div>
+            <div class="grid2">
+              <div class="form-group"><label>Couleur d'accent (modèle Couleur)</label><input id="pl-accent_color" type="color" style="height:42px;padding:4px"></div>
+              <div class="form-group"><label>Police</label>
+                <select id="pl-font_family"><option value="jakarta">Jakarta (police de l'app)</option><option value="arial">Arial</option><option value="mono">Courier (machine à écrire)</option></select></div>
+            </div>
+
+            <h3 class="pl-h">Formats</h3>
+            <div class="grid2">
+              <div class="form-group"><label>Bon de dépôt</label>
+                <select id="pl-bon_format"><option value="A5">A5 (demi-A4)</option><option value="A4">A4</option><option value="T80">Ticket 80 mm</option></select></div>
+              <div class="form-group"><label>Sens du bon</label>
+                <select id="pl-bon_orientation"><option value="portrait">Portrait</option><option value="landscape">Paysage (A5)</option></select></div>
+              <div class="form-group"><label>Facture</label>
+                <select id="s-invoice-fmt"><option value="A4">A4</option><option value="A5">A5 (demi-A4)</option><option value="T80">Ticket 80 mm</option></select></div>
+              <div class="form-group"><label>Sens de la facture</label>
+                <select id="pl-invoice_orientation"><option value="portrait">Portrait</option><option value="landscape">Paysage (A5)</option></select></div>
+              <div class="form-group"><label>Taille du texte (pt)</label><input id="pl-font_size_pt" type="number" min="8" max="14"></div>
+              <div class="form-group"><label>Marges haut/bas · côtés (mm)</label>
+                <div class="flex gap-8"><input id="pl-margin_top_mm" type="number" min="5" max="30" aria-label="Marge haut et bas"><input id="pl-margin_side_mm" type="number" min="5" max="30" aria-label="Marge gauche et droite"></div></div>
+            </div>
+
+            <h3 class="pl-h">Textes</h3>
+            <div class="grid2">
+              <div class="form-group"><label>Titre du bon</label><input id="pl-title_bon" maxlength="40"></div>
+              <div class="form-group"><label>Titre de la facture</label><input id="pl-title_invoice" maxlength="40"></div>
+            </div>
+            <div class="form-group"><label>Message en bas du bon</label><input id="pl-bon_note" maxlength="300"></div>
+
+            <h3 class="pl-h">Afficher</h3>
+            <div class="pl-checks">
+              <label class="pl-check"><input type="checkbox" id="pl-show_logo"> Logo</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_address"> Adresse</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_phone"> Téléphones</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_email"> E-mail</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_niu"> NIU</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_rccm"> RCCM</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_header_text"> Texte libre</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_items_on_bon"> Articles sur le bon</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_tracking"> Lien de suivi sur le bon</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_payments"> Détail des paiements</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_amount_words"> Montant en lettres</label>
+              <label class="pl-check"><input type="checkbox" id="pl-show_signatures"> Signatures</label>
+              <label class="pl-check"><input type="checkbox" id="pl-auto_print_bon"> Imprimer le bon dès la validation</label>
+            </div>
+          </div>
+
+          <div class="pl-side">
+            <div class="form-group"><label for="pl-preview-kind">Aperçu</label>
+              <select id="pl-preview-kind">
+                <option value="facture">Facture</option>
+                <option value="bon">Bon de dépôt</option>
+                <option value="recap">Récapitulatif client</option>
+                <option value="test-A4">Page de test A4</option>
+                <option value="test-A5">Page de test A5</option>
+                <option value="test-T80">Page de test ticket 80 mm</option>
+              </select></div>
+            <div id="pl-preview"></div>
+            <p id="pl-hint" style="font-size:.78rem;color:var(--txt2);margin-top:10px;line-height:1.45"></p>
+            <p style="font-size:.78rem;color:var(--txt2);line-height:1.45">Le verre dépoli de l'application (flous, transparences, dégradés) ne s'imprime pas : sur papier, l'identité passe par le logo, la police, les titres et les encadrés.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -694,6 +808,7 @@ input:focus,select:focus,textarea:focus{
 <!-- RECEIPT (print) -->
 <div id="receipt-print" style="display:none"></div>
 
+<script src="/print.js"></script>
 <script src="/app.js"></script>
 <div id="update-banner" class="update-banner" role="status" hidden>
   <span>Une nouvelle version de l'application est disponible.</span>
