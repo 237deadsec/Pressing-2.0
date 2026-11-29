@@ -1,6 +1,6 @@
 const { Router } = require('../router');
 const { q1, qAll } = require('../db');
-const { fail } = require('../config');
+const { fail, DATE_RE } = require('../config');
 const { logActivity } = require('../helpers');
 const { auth } = require('../middleware');
 
@@ -53,6 +53,32 @@ router.get('/:id', auth('clients.view'), async (req, res) => {
     FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) pay ON pay.order_id=o.id
     WHERE o.client_id=$1 ORDER BY o.id DESC LIMIT 50`, [id]);
   res.json({ ...client, orders });
+});
+
+/* GET /:id/statement — récapitulatif des commandes d'un client sur une période
+   (commandes annulées exclues). Sert au « récapitulatif client » imprimé en A4. */
+router.get('/:id/statement', auth('clients.view'), async (req, res) => {
+  const id = parseInt(req.params.id);
+  if (!id) return fail(res, 'ID invalide');
+  const client = await q1(`SELECT id, name, phone, COALESCE(address,'') address FROM clients WHERE id=$1`, [id]);
+  if (!client) return fail(res, 'Client introuvable', 404);
+  const from = DATE_RE.test(req.query.from || '') ? req.query.from : null;
+  const to = DATE_RE.test(req.query.to || '') ? req.query.to : null;
+  if (from && to && from > to) return fail(res, 'Période invalide : la date de début est après la date de fin');
+  const w = ["o.client_id=$1", "o.status!='annule'"], a = [id];
+  if (from) { a.push(from); w.push(`o.day >= $${a.length}`); }
+  if (to) { a.push(to); w.push(`o.day <= $${a.length}`); }
+  const orders = await qAll(`SELECT o.id, o.code, o.invoice_no, o.type, o.items, o.weight, o.price_kg, o.kilo_items,
+      o.total, o.status, o.day, o.delivered_at, COALESCE(p.t,0)::int paid, (o.total - COALESCE(p.t,0))::int balance
+    FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
+    WHERE ${w.join(' AND ')} ORDER BY o.day, o.id LIMIT 1000`, a);
+  for (const o of orders) {
+    if (o.items && typeof o.items === 'string') o.items = JSON.parse(o.items);
+    o.weight = o.weight ? Number(o.weight) : null;
+  }
+  const totals = orders.reduce((t, o) => ({ total: t.total + o.total, paid: t.paid + o.paid, balance: t.balance + o.balance }),
+    { total: 0, paid: 0, balance: 0 });
+  res.json({ client, from, to, orders, totals });
 });
 
 /* GET /:id/subscriptions — client subscriptions */

@@ -152,6 +152,11 @@ let PAGES = [{
     label: "Clients",
     perm: "clients.view"
 }, {
+    id: "invoices",
+    icon: "🧾",
+    label: "Factures",
+    perm: "orders.view"
+}, {
     id: "creances",
     icon: "💰",
     label: "Créances",
@@ -207,7 +212,7 @@ function nav(e) {
     currentPage = e, $$(".page").forEach(t => t.classList.remove("active"));
     window.scrollTo(0, 0);
     var t = $("p-" + e);
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices()
 }
 
 function toggleSidebar() {
@@ -377,7 +382,7 @@ async function submitOrder() {
                 method: "POST",
                 body: JSON.stringify(e)
             }));
-        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), showReceipt(a, "depot")
+        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), showReceipt(a, "depot", { justCreated: true })
     } catch (t) {
         toast(t.message, "err")
     }
@@ -387,46 +392,33 @@ async function submitOrder() {
 
 /* ══════ SECTION 8 : REÇU / FACTURE & IMPRESSION ════════════════ */
 
-function showReceipt(t, e) {
-    var a = t.items || [],
-        s = S.shop_name || "PressingPro",
-        e = "depot" === e,
-        o = S.invoice_format || "A6",
-        i = {
-            A6: {
-                w: "105mm",
-                h: "148mm",
-                fs: "11px",
-                fsh: "13px"
-            },
-            A5: {
-                w: "148mm",
-                h: "210mm",
-                fs: "12px",
-                fsh: "14px"
-            },
-            A4: {
-                w: "210mm",
-                h: "297mm",
-                fs: "13px",
-                fsh: "15px"
-            }
-        };
-    let n = i[o] || i.A6;
-    var i = S.invoice_footer || "Merci de votre confiance !",
-        r = S.invoice_header || "",
-        l = S.invoice_logo || "";
-    let d = `<div class="receipt" style="width:${n.w};max-width:100%;font-size:${n.fs};padding:8px">`,
-        c = (l && (d += `<div class="center" style="margin-bottom:4px"><img src="${esc(l)}" style="max-height:${"A4"===o?"60px":"40px"};max-width:80%"></div>`), d += `<div class="center" style="font-size:${n.fsh}"><strong>${esc(s)}</strong></div>`, S.shop_address && (d += `<div class="center" style="font-size:${n.fs}">${esc(S.shop_address)}</div>`), S.shop_phone && (d += `<div class="center" style="font-size:${n.fs}">Tél: ${esc(S.shop_phone)}</div>`), S.shop_niu && (d += `<div class="center" style="font-size:${n.fs}">NIU: ${esc(S.shop_niu)}</div>`), r && (d += `<div class="center" style="font-size:${n.fs};white-space:pre-line">${esc(r)}</div>`), d += `<hr>\n    <div class="center"><strong>${e?"BON DE DÉPÔT":"FACTURE"}</strong></div>\n    ${!e&&t.invoice_no?'<div class="center">N° '+esc(t.invoice_no)+"</div>":""}\n    <div>Code : <strong>${esc(t.code)}</strong></div>\n    <div>Date : ${new Date(t.created_at).toLocaleString("fr-FR")}</div>\n    <div>Client : ${esc(t.client_name)}${t.phone?" — "+esc(t.phone):""}</div>\n    ${t.promise_date?"<div>Retrait prévu : "+esc(t.promise_date)+"</div>":""}\n    <hr>`, "article" === t.type && a.length ? (d += '<table><tr><th>Article</th><th style="text-align:right">Qté</th><th style="text-align:right">Prix</th></tr>', a.forEach(t => {
-            d += `<tr><td>${esc(t.name)}</td><td style="text-align:right">${t.qty}</td><td style="text-align:right">${fmt(t.price*t.qty)}</td></tr>`
-        }), d += "</table>") : "kilo" === t.type && (d += `<div>${t.weight} kg × ${fmt(t.price_kg)}/kg</div>`, t.kilo_items) && (d += `<div style="font-size:${n.fs}">${esc(t.kilo_items)}</div>`), d += `<hr><div><strong>Sous-total : ${fmt(t.subtotal)}</strong></div>`, t.discount && (d += `<div>Remise : -${fmt(t.discount)}${t.discount_reason?" ("+esc(t.discount_reason)+")":""}</div>`), d = (d += `<div style="font-size:1.1em"><strong>Total : ${fmt(t.total)}</strong></div>`) + `<hr><div>Payé : ${fmt(t.paid_total)}</div>`, 0 < t.balance ? d += `<div style="color:red"><strong>Reste à payer : ${fmt(t.balance)}</strong></div>` : d += '<div style="color:green"><strong>Soldé</strong></div>', t.payments && t.payments.length && (d += `<div style="font-size:${n.fs};margin-top:4px">Paiements :</div>`, t.payments.forEach(t => {
-            d += `<div style="font-size:${n.fs}">  ${fmt(t.amount)} (${esc(t.method)}) — ${new Date(t.created_at).toLocaleString("fr-FR")}</div>`
-        })), d += `<hr><div class="center" style="font-size:${n.fs}">${esc(i)}</div></div>`, "");
-    e && t.track_token && t.phone && (l = location.origin + "/suivi/" + t.track_token, o = waPhone(t.phone), r = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${s}.\n\nSuivez l'avancement ici :\n${l}\n\nMerci pour votre confiance !`), c = `<a href="https://wa.me/${o}?text=${r}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff">💬 Envoyer sur WhatsApp</a>`), showModal(`<h3>${e?"🧾 Bon de dépôt":"🧾 Facture"}</h3>${d}\n    <div class="actions"><button class="btn-o" onclick="closeModal()">Fermer</button>\n    ${c}\n    <button class="btn" onclick="printReceipt()">🖨️ Imprimer</button></div>`), $("receipt-print").innerHTML = d
+// Rendu, aperçu et impression : public/print.js (formats adaptés à l'Epson LQ-590).
+// kind : "depot" (bon de dépôt) ou "facture". opts.duplicata : réimpression depuis l'historique.
+function showReceipt(t, e, opts) {
+    opts = opts || {};
+    const isBon = "depot" === e, shop = S.shop_name || "PressingPro";
+    let wa = "";
+    if (isBon && t.phone && (t.portal_url || t.track_token)) {
+        // Espace client : lien personnel permanent s'il existe, sinon le suivi de cette commande.
+        const link = t.portal_url || location.origin + "/suivi/" + t.track_token;
+        const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\nSuivez l'avancement ici :\n${link}\n\nMerci pour votre confiance !`);
+        wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff">💬 Envoyer sur WhatsApp</a>`;
+    }
+    const L = PRINT.layoutOf(S);
+    PRINT.openDialog({
+        kind: isBon ? "bon" : "facture",
+        heading: isBon ? "🧾 Bon de dépôt " + t.code : "🧾 Facture " + (t.invoice_no || t.code),
+        duplicata: !!opts.duplicata,
+        extraActions: wa,
+        autoPrint: isBon && opts.justCreated && L.auto_print_bon,
+        build: (fmt, orient, duplicata) => isBon
+            ? PRINT.bon(t, S, { fmt, orient, origin: location.origin })
+            : PRINT.facture(t, S, { fmt, orient, duplicata })
+    });
 }
 
 function printReceipt() {
-    $("receipt-print").style.display = "block", window.print(), $("receipt-print").style.display = "none"
+    PRINT.last && PRINT.print(PRINT.last)
 }
 
 
@@ -479,7 +471,7 @@ async function showOrder(t) {
                 livre: "📦 Livrer"
             } [t] || t;
             s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
-        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn btn-sm" style="background:var(--pri)" onclick="showEditOrderModal(${a.id})">✏️ Éditer</button>`), l && (s += `<button class="btn-d btn-sm" onclick="changeStatus(${a.id},'annule')">❌ Annuler</button>`), "annule" !== a.status && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'${"livre"===a.status?"facture":"depot"}')">🖨️ ${"livre"===a.status?"Facture":"Bon"}</button>`), a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff">💬 WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')">📋 Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
+        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn btn-sm" style="background:var(--pri)" onclick="showEditOrderModal(${a.id})">✏️ Éditer</button>`), l && (s += `<button class="btn-d btn-sm" onclick="changeStatus(${a.id},'annule')">❌ Annuler</button>`), "annule" !== a.status && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')">🖨️ Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')">🖨️ Facture</button>`), a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff">💬 WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')">📋 Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
     }
@@ -518,9 +510,9 @@ async function doPay(t) {
     }
 }
 
-async function printOrder(t, e) {
+async function printOrder(t, e, opts) {
     try {
-        showReceipt(await api("/api/orders/" + t), e)
+        showReceipt(await api("/api/orders/" + t), e, opts)
     } catch (t) {
         toast(t.message, "err")
     }
@@ -796,7 +788,9 @@ async function showClientDetail(id) {
             '<div><strong>Adresse :</strong> ' + esc(c.address || "—") + '</div>' +
             '<div><strong>Notes :</strong> ' + esc(c.notes || "—") + '</div>' +
             '</div>' +
-            (hasPerm('clients.edit') ? '<div style="margin-top:10px"><button class="btn btn-sm" onclick="editClientModal(' + c.id + ')">✏️ Modifier</button></div>' : '') +
+            '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
+            (hasPerm('clients.edit') ? '<button class="btn btn-sm" onclick="editClientModal(' + c.id + ')">✏️ Modifier</button>' : '') +
+            '<button class="btn-o btn-sm" onclick="showRecapDialog(' + c.id + ')">🖨️ Récapitulatif</button></div>' +
             '</div>';
 
         var ordersHtml = '<h3 style="margin:16px 0 8px">Historique des commandes</h3>';
@@ -1039,7 +1033,9 @@ async function showPriceHistory(id) {
 /* ══════ SECTION 12 : PARAMÈTRES ═════════════════════════════════ */
 
 function loadSettings() {
-    $("s-name").value = S.shop_name || "", $("s-addr").value = S.shop_address || "", $("s-phone").value = S.shop_phone || "", $("s-niu").value = S.shop_niu || "", $("s-kilo").value = S.kilo_price || 700, $("s-delay").value = S.default_delay || 2, $("s-maxdisc").value = S.max_discount_percent ?? 100, $("s-invoice-fmt").value = S.invoice_format || "A6", $("s-invoice-header").value = S.invoice_header || "", $("s-invoice-footer").value = S.invoice_footer || "Merci de votre confiance !", S.invoice_logo ? $("s-logo-preview").innerHTML = `<img src="${esc(S.invoice_logo)}" style="max-height:60px;max-width:160px">` : $("s-logo-preview").innerHTML = '<span style="color:var(--txt2);font-size:.85rem">Aucun logo</span>'
+    $("s-name").value = S.shop_name || "", $("s-addr").value = S.shop_address || "", $("s-phone").value = S.shop_phone || "", $("s-niu").value = S.shop_niu || "", $("s-kilo").value = S.kilo_price || 700, $("s-delay").value = S.default_delay || 2, $("s-maxdisc").value = S.max_discount_percent ?? 100, $("s-invoice-fmt").value = S.invoice_format || "A4", $("s-invoice-header").value = S.invoice_header || "", $("s-invoice-footer").value = S.invoice_footer || "Merci de votre confiance !", S.invoice_logo ? $("s-logo-preview").innerHTML = `<img src="${esc(S.invoice_logo)}" style="max-height:60px;max-width:160px">` : $("s-logo-preview").innerHTML = '<span style="color:var(--txt2);font-size:.85rem">Aucun logo</span>';
+    // Après le remplissage des champs : l'aperçu lit le nom, l'adresse, l'en-tête…
+    loadPrintLayoutForm()
 }
 
 async function saveSettings() {
@@ -1499,6 +1495,146 @@ async function deleteExpense(id) {
     try { await api("/api/expenses/" + id, "DELETE"); toast("Dépense annulée", "ok"); loadExpenses(); }
     catch (e) { toast(e.message, "err") }
 }
+
+/* ══════ SECTION 14b : FACTURES, RÉCAPITULATIFS & MISE EN PAGE (impression) ══ */
+
+let invoicesPage = 1;
+const isoDay = (d = new Date()) => d.toLocaleDateString("en-CA");
+
+function initInvoices() {
+    if (!$("inv-from").value) {
+        const d = new Date();
+        $("inv-from").value = isoDay(new Date(d.getFullYear(), d.getMonth(), 1));
+        $("inv-to").value = isoDay(d);
+    }
+    invoicesPage = 1;
+    loadInvoices();
+}
+
+async function loadInvoices() {
+    const qs = new URLSearchParams({ q: $("inv-q").value.trim(), from: $("inv-from").value, to: $("inv-to").value, page: invoicesPage });
+    try {
+        const r = await api("/api/invoices?" + qs);
+        $("inv-summary").textContent = `${r.total} facture${r.total > 1 ? "s" : ""} — ${fmt(r.amount)}`;
+        $("invoices-body").innerHTML = r.invoices.map(i => `<tr>
+          <td><strong>${esc(i.invoice_no)}</strong></td>
+          <td style="white-space:nowrap">${esc(i.delivered_at ? new Date(i.delivered_at).toLocaleDateString("fr-FR") : i.day)}</td>
+          <td><a href="#" onclick="showOrder(${+i.id});return false">${esc(i.code)}</a></td>
+          <td class="truncate">${esc(i.client_name)}</td>
+          <td class="text-right">${fmt(i.total)}</td>
+          <td class="text-right" style="color:${i.balance > 0 ? "var(--err)" : "var(--ok)"}">${i.balance > 0 ? fmt(i.balance) : "Soldé"}</td>
+          <td style="white-space:nowrap"><button class="btn-o btn-sm" onclick="printOrder(${+i.id},'facture',{duplicata:true})">🖨️ Réimprimer</button>
+          ${i.client_id ? `<button class="btn-o btn-sm" onclick="showRecapDialog(${+i.client_id})">Récap client</button>` : ""}</td>
+        </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune facture sur cette période</td></tr>';
+        let pag = "";
+        if (r.pages > 1) {
+            if (invoicesPage > 1) pag += '<button class="btn-o btn-sm" onclick="invoicesPage--;loadInvoices()">← Préc</button>';
+            pag += `<span style="padding:8px">${invoicesPage}/${r.pages}</span>`;
+            if (invoicesPage < r.pages) pag += '<button class="btn-o btn-sm" onclick="invoicesPage++;loadInvoices()">Suiv →</button>';
+        }
+        $("invoices-pag").innerHTML = pag;
+    } catch (e) {
+        toast(e.message, "err")
+    }
+}
+
+// Récapitulatif des commandes d'un client sur une période, imprimé en A4.
+// from/to : undefined = mois en cours ; "" = tout l'historique.
+async function showRecapDialog(clientId, from, to) {
+    if (from === undefined) {
+        const d = new Date();
+        from = isoDay(new Date(d.getFullYear(), d.getMonth(), 1));
+        to = isoDay(d);
+    }
+    try {
+        const data = await api(`/api/clients/${+clientId}/statement?` + new URLSearchParams({ from: from || "", to: to || "" }));
+        PRINT.openDialog({
+            kind: "recap",
+            heading: "🖨️ Récapitulatif — " + data.client.name,
+            intro: `<div class="flex gap-8 items-center" style="flex-wrap:wrap;margin-bottom:12px;font-size:.85rem">
+                Du <input type="date" id="rc-from" value="${esc(from || "")}"> au <input type="date" id="rc-to" value="${esc(to || "")}">
+                <button class="btn-o btn-sm" onclick="showRecapDialog(${+clientId}, $('rc-from').value, $('rc-to').value)">Actualiser</button>
+                <button class="btn-o btn-sm" onclick="showRecapDialog(${+clientId}, '', '')">Tout l'historique</button></div>`,
+            build: () => PRINT.recap(data, S)
+        });
+    } catch (e) {
+        toast(e.message, "err")
+    }
+}
+
+/* ── Paramètres : mise en page des impressions ── */
+const PL_CHECKS = ["show_logo", "show_address", "show_phone", "show_niu", "show_header_text", "show_items_on_bon",
+    "show_payments", "show_tracking", "show_amount_words", "show_signatures", "auto_print_bon"];
+const PL_VALUES = ["bon_format", "bon_orientation", "invoice_orientation", "margin_top_mm", "margin_side_mm",
+    "font_size_pt", "font_family", "title_bon", "title_invoice", "bon_note", "conditions"];
+
+function loadPrintLayoutForm() {
+    const L = PRINT.layoutOf(S);
+    PL_VALUES.forEach(k => { const el = $("pl-" + k); if (el) el.value = L[k]; });
+    PL_CHECKS.forEach(k => { const el = $("pl-" + k); if (el) el.checked = !!L[k]; });
+    if (!loadPrintLayoutForm.bound) {
+        loadPrintLayoutForm.bound = true;
+        // Toute modification des paramètres (en-tête, logo, mise en page) met l'aperçu à jour.
+        $("p-settings").addEventListener("input", () => renderLayoutPreview());
+        $("p-settings").addEventListener("change", () => renderLayoutPreview());
+    }
+    renderLayoutPreview();
+}
+
+function readPrintLayoutForm() {
+    const L = {};
+    PL_VALUES.forEach(k => { const el = $("pl-" + k); if (el) L[k] = /_mm$|_pt$/.test(k) ? +el.value : el.value; });
+    PL_CHECKS.forEach(k => { const el = $("pl-" + k); if (el) L[k] = el.checked; });
+    return L;
+}
+
+// Paramètres tels qu'à l'écran (non encore enregistrés), pour l'aperçu.
+function settingsFromForm() {
+    return Object.assign({}, S, {
+        shop_name: $("s-name").value, shop_address: $("s-addr").value, shop_phone: $("s-phone").value, shop_niu: $("s-niu").value,
+        invoice_format: $("s-invoice-fmt").value, invoice_header: $("s-invoice-header").value, invoice_footer: $("s-invoice-footer").value,
+        print_layout: Object.assign({}, PRINT.layoutOf(S), readPrintLayoutForm())
+    });
+}
+
+function layoutPreviewDoc() {
+    const s = settingsFromForm(), kind = $("pl-preview-kind").value, L = s.print_layout;
+    if (kind === "bon") return PRINT.bon(PRINT.sampleOrder(), s, { origin: location.origin });
+    if (kind === "facture") return PRINT.facture(PRINT.sampleOrder(), s);
+    if (kind === "recap") return PRINT.recap(PRINT.sampleRecap(), s);
+    const fmt = kind.replace("test-", "");
+    return PRINT.testPage(s, { fmt, orient: fmt === "A4" ? "portrait" : (fmt === s.invoice_format ? L.invoice_orientation : L.bon_orientation) });
+}
+
+function renderLayoutPreview() {
+    const box = $("pl-preview");
+    if (!box || currentPage !== "settings") return;
+    // Le sens « paysage » n'existe pas pour une facture A4 (trop large pour la LQ-590).
+    const inv = $("pl-invoice_orientation");
+    if (inv) {
+        const a4 = $("s-invoice-fmt").value === "A4";
+        inv.disabled = a4;
+        if (a4) inv.value = "portrait";
+    }
+    const doc = layoutPreviewDoc();
+    box.innerHTML = PRINT.previewHTML(doc, Math.min(box.clientWidth || 360, 420));
+    $("pl-hint").innerHTML = PRINT.paperHint(doc);
+}
+
+function printLayoutPreview() {
+    PRINT.print(layoutPreviewDoc());
+}
+
+async function savePrintLayout() {
+    try {
+        S = await api("/api/settings/print-layout", "PUT", Object.assign(readPrintLayoutForm(), { invoice_format: $("s-invoice-fmt").value }));
+        loadPrintLayoutForm();
+        toast("Mise en page enregistrée", "ok");
+    } catch (e) {
+        toast(e.message, "err")
+    }
+}
+
 
 /* ══════ SECTION 15 : MODAL & ÉCOUTEURS GLOBAUX ══════════════════ */
 

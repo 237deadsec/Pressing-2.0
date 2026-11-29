@@ -9,8 +9,8 @@
    navigateur du pressing.
 
    Ici :
-   • APP_VERSION = empreinte du contenu de index.html + app.js + sw.js ;
-   • index.html charge /app.js?v=APP_VERSION : une nouvelle version = une nouvelle
+   • APP_VERSION = empreinte du contenu de index.html + app.js + print.js + sw.js ;
+   • index.html charge /app.js?v=APP_VERSION (et /print.js?v=…) : une nouvelle version = une nouvelle
      URL, qu'aucun cache (navigateur ou ancien service worker) ne connaît ;
    • index.html n'est jamais mis en cache (no-cache) ;
    • /api/version permet à une page restée ouverte de savoir qu'elle est périmée.
@@ -29,19 +29,25 @@ function readPublic(name) {
 }
 
 const RAW_INDEX = readPublic('index.html');
-const APP_JS = readPublic('app.js');
 const SW_JS = readPublic('sw.js') || '';
+// Scripts de l'application servis versionnés. print.js = rendu des bons et
+// factures (impression Epson), séparé d'app.js pour limiter les conflits.
+const SCRIPTS = ['app.js', 'print.js'];
+const JS = Object.fromEntries(SCRIPTS.map((n) => [n, readPublic(n)]));
 
-const APP_VERSION = crypto.createHash('sha256')
-  .update(RAW_INDEX || '').update('\0').update(APP_JS || '').update('\0').update(SW_JS)
-  .digest('hex').slice(0, 12);
+const hash = crypto.createHash('sha256').update(RAW_INDEX || '');
+for (const n of SCRIPTS) hash.update('\0').update(JS[n] || '');
+const APP_VERSION = hash.update('\0').update(SW_JS).digest('hex').slice(0, 12);
 
-const SCRIPT_TAG = '<script src="/app.js"></script>';
-if (RAW_INDEX && !RAW_INDEX.includes(SCRIPT_TAG)) console.error('[shell] balise app.js introuvable dans index.html');
-const INDEX_HTML = RAW_INDEX && RAW_INDEX.replace(
-  SCRIPT_TAG,
-  `<script>window.APP_VERSION=${JSON.stringify(APP_VERSION)};</script>\n<script src="/app.js?v=${APP_VERSION}"></script>`
-);
+let INDEX_HTML = RAW_INDEX;
+for (const n of SCRIPTS) {
+  const tag = `<script src="/${n}"></script>`;
+  if (!INDEX_HTML) break;
+  if (!INDEX_HTML.includes(tag)) { console.error(`[shell] balise ${n} introuvable dans index.html`); continue; }
+  INDEX_HTML = INDEX_HTML.replace(tag,
+    (n === 'app.js' ? `<script>window.APP_VERSION=${JSON.stringify(APP_VERSION)};</script>\n` : '') +
+    `<script src="/${n}?v=${APP_VERSION}"></script>`);
+}
 
 function sendIndex(_req, res) {
   if (!INDEX_HTML) return res.status(500).send('Application unavailable');
@@ -51,12 +57,14 @@ function sendIndex(_req, res) {
 
 const router = express.Router();
 router.get(['/', '/index.html'], sendIndex);
-router.get('/app.js', (req, res) => {
-  if (!APP_JS) return res.status(404).end();
-  // URL versionnée : contenu immuable. URL nue (anciennes pages) : toujours revalider.
-  res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
-  res.type('application/javascript').send(APP_JS);
-});
+for (const n of SCRIPTS) {
+  router.get('/' + n, (req, res) => {
+    if (!JS[n]) return res.status(404).end();
+    // URL versionnée : contenu immuable. URL nue (anciennes pages) : toujours revalider.
+    res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+    res.type('application/javascript').send(JS[n]);
+  });
+}
 router.get('/api/version', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ version: APP_VERSION });

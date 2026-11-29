@@ -212,6 +212,10 @@ tr:hover td{background:rgba(255,255,255,.04)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .loading{text-align:center;padding:40px}.loading .spinner{width:32px;height:32px}
 
+/* Mise en page des impressions : cases à cocher (sinon élargies par les styles globaux des champs) */
+#print-layout-card .pl-check{display:flex;align-items:center;gap:8px;margin:0;color:var(--txt);font-weight:400;cursor:pointer}
+#print-layout-card .pl-check input{width:auto;min-width:0;height:auto;margin:0;padding:0;flex:0 0 auto;box-shadow:none}
+
 /* Print receipt */
 @media print{
   body *{visibility:hidden}
@@ -508,6 +512,21 @@ input:focus,select:focus,textarea:focus{
       </div>
     </div>
 
+    <!-- FACTURES (historique, réimpression) -->
+    <div class="page" id="p-invoices">
+      <div class="card">
+        <h2>&#129534; Factures</h2>
+        <div class="search-bar">
+          <input id="inv-q" placeholder="N° de facture, code, client ou téléphone" onkeydown="if(event.key==='Enter'){invoicesPage=1;loadInvoices()}">
+          <input id="inv-from" type="date" aria-label="Du"> <span style="padding:8px">→</span> <input id="inv-to" type="date" aria-label="Au">
+          <button class="btn btn-sm" onclick="invoicesPage=1;loadInvoices()">Rechercher</button>
+        </div>
+        <div id="inv-summary" style="color:var(--txt2);font-size:.85rem;margin-bottom:8px"></div>
+        <div style="overflow-x:auto"><table><thead><tr><th>N° facture</th><th>Date</th><th>Commande</th><th>Client</th><th class="text-right">Montant</th><th class="text-right">Reste</th><th></th></tr></thead><tbody id="invoices-body"></tbody></table></div>
+        <div id="invoices-pag" class="flex gap-8 items-center" style="justify-content:center;margin-top:10px"></div>
+      </div>
+    </div>
+
     <!-- CRÉANCES -->
     <div class="page" id="p-creances">
       <div class="card">
@@ -592,13 +611,13 @@ input:focus,select:focus,textarea:focus{
         </div>
 
         <hr style="margin:20px 0;border:none;border-top:1px solid var(--brd)">
-        <h3 style="margin-bottom:12px">&#129534; Format de facture</h3>
+        <h3 style="margin-bottom:12px">&#129534; Facture : format et en-tête</h3>
         <div class="grid2">
-          <div class="form-group"><label>Format papier</label>
+          <div class="form-group"><label>Format de la facture</label>
             <select id="s-invoice-fmt">
-              <option value="A6">A6 (105 × 148 mm)</option>
-              <option value="A5">A5 (148 × 210 mm)</option>
               <option value="A4">A4 (210 × 297 mm)</option>
+              <option value="A5">A5 (148 × 210 mm, demi-A4)</option>
+              <option value="A6">A6 (105 × 148 mm)</option>
             </select>
           </div>
           <div class="form-group"><label>Logo</label>
@@ -619,6 +638,65 @@ input:focus,select:focus,textarea:focus{
         <div class="actions mt-16">
           <a href="/api/backup" class="btn btn-o btn-sm" download>&#128190; Sauvegarde JSON</a>
           <button class="btn" onclick="saveSettings()">Enregistrer</button>
+        </div>
+      </div>
+      <!-- Mise en page des impressions (bon, facture, récapitulatif) — rendu : public/print.js -->
+      <div class="card" id="print-layout-card" style="margin-top:1rem">
+        <h2>&#128424;&#65039; Mise en page des impressions</h2>
+        <p style="color:var(--txt2);font-size:.85rem;margin-bottom:14px">Imprimante Epson LQ-590 : A4 en portrait uniquement (le paysage dépasse la largeur du chariot), A5 et A6 dans les deux sens. Le format de la facture se choisit plus haut.</p>
+        <div class="grid2">
+          <div>
+            <div class="grid2">
+              <div class="form-group"><label>Format du bon de dépôt</label>
+                <select id="pl-bon_format"><option value="A6">A6 (105 × 148 mm)</option><option value="A5">A5 (148 × 210 mm, demi-A4)</option></select></div>
+              <div class="form-group"><label>Sens du bon</label>
+                <select id="pl-bon_orientation"><option value="portrait">Portrait</option><option value="landscape">Paysage</option></select></div>
+              <div class="form-group"><label>Sens de la facture</label>
+                <select id="pl-invoice_orientation"><option value="portrait">Portrait</option><option value="landscape">Paysage (A5/A6)</option></select></div>
+              <div class="form-group"><label>Police</label>
+                <select id="pl-font_family"><option value="sans">Arial (nette)</option><option value="mono">Courier (machine à écrire)</option></select></div>
+              <div class="form-group"><label>Taille du texte (pt)</label><input id="pl-font_size_pt" type="number" min="8" max="14"></div>
+              <div class="form-group"><label>Marge haut/bas (mm, min 5)</label><input id="pl-margin_top_mm" type="number" min="5" max="30"></div>
+              <div class="form-group"><label>Marge gauche/droite (mm, min 5)</label><input id="pl-margin_side_mm" type="number" min="5" max="30"></div>
+            </div>
+            <div class="form-group"><label>Titre du bon</label><input id="pl-title_bon" maxlength="40"></div>
+            <div class="form-group"><label>Titre de la facture</label><input id="pl-title_invoice" maxlength="40"></div>
+            <div class="form-group"><label>Message en bas du bon</label><input id="pl-bon_note" maxlength="300"></div>
+            <div class="form-group"><label>Conditions (bon et facture)</label>
+              <textarea id="pl-conditions" rows="2" maxlength="600" placeholder="Ex : Les vêtements non retirés après 30 jours ne sont plus sous notre responsabilité."></textarea></div>
+            <div class="form-group"><label>Afficher</label>
+              <div class="pl-checks" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px 12px;font-size:.88rem">
+                <label class="pl-check"><input type="checkbox" id="pl-show_logo"> Logo</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_address"> Adresse</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_phone"> Téléphone</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_niu"> NIU</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_header_text"> En-tête personnalisé</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_items_on_bon"> Articles sur le bon</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_tracking"> Lien de suivi sur le bon</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_payments"> Détail des paiements</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_amount_words"> Montant en lettres</label>
+                <label class="pl-check"><input type="checkbox" id="pl-show_signatures"> Cadres de signature</label>
+                <label class="pl-check"><input type="checkbox" id="pl-auto_print_bon"> Imprimer le bon dès la validation</label>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="form-group"><label>Aperçu (exemple)</label>
+              <select id="pl-preview-kind">
+                <option value="bon">Bon de dépôt</option>
+                <option value="facture">Facture</option>
+                <option value="recap">Récapitulatif client</option>
+                <option value="test-A4">Page de test A4</option>
+                <option value="test-A5">Page de test A5</option>
+                <option value="test-A6">Page de test A6</option>
+              </select></div>
+            <div id="pl-preview"></div>
+            <p id="pl-hint" style="font-size:.78rem;color:var(--txt2);margin-top:10px;line-height:1.4"></p>
+          </div>
+        </div>
+        <div class="actions mt-16">
+          <button class="btn-o" onclick="printLayoutPreview()">&#128424; Imprimer cet aperçu</button>
+          <button class="btn" onclick="savePrintLayout()">Enregistrer la mise en page</button>
         </div>
       </div>
     </div>
@@ -694,6 +772,7 @@ input:focus,select:focus,textarea:focus{
 <!-- RECEIPT (print) -->
 <div id="receipt-print" style="display:none"></div>
 
+<script src="/print.js"></script>
 <script src="/app.js"></script>
 <div id="update-banner" class="update-banner" role="status" hidden>
   <span>Une nouvelle version de l'application est disponible.</span>

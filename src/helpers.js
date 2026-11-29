@@ -2,6 +2,7 @@
 
 const { pool, q, q1, qAll } = require('./db');
 const { applyCustomPermissions, resetPermissions } = require('./config');
+const { normalizeLayout } = require('./printLayout');
 
 // ── Settings helpers ────────────────────────────────────────────
 const getS = async (k) =>
@@ -45,10 +46,11 @@ async function publicSettings() {
     kilo_price:         +(await getS('kilo_price')),
     default_delay:      +(await getS('default_delay')),
     max_discount_percent: +(await getS('max_discount_percent') || '100'),
-    invoice_format:       await getS('invoice_format') || 'A6',
+    invoice_format:       await getS('invoice_format') || 'A4',
     invoice_logo:         await getS('invoice_logo') || '',
     invoice_header:       await getS('invoice_header') || '',
     invoice_footer:       await getS('invoice_footer') || 'Merci de votre confiance !',
+    print_layout:         normalizeLayout(await getS('print_layout')),
   };
 }
 

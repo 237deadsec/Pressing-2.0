@@ -3,6 +3,7 @@
 const { Pool } = require('pg');
 const { hashPwd } = require('./auth');
 const { IS_PROD } = require('./config');
+const { DEFAULT_LAYOUT } = require('./printLayout');
 
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
   'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses'];
@@ -241,10 +242,21 @@ async function initDB() {
       AND pg_get_userbyid(c.relowner) = current_user AND c.relname = ANY($1)`, [APP_TABLES]);
   for (const { relname } of noRls) await q(`ALTER TABLE ${relname} ENABLE ROW LEVEL SECURITY`);
 
+  // Impression (P4.3) : jusqu'ici un seul format servait au bon ET à la
+  // facture (A6 par défaut). Désormais le bon a son propre format (A6) et la
+  // facture passe en A4. Bascule faite une seule fois, au premier démarrage de
+  // cette version (avant que print_layout n'existe) ; un choix fait ensuite
+  // dans les paramètres n'est plus jamais touché.
+  if (!(await q1("SELECT 1 FROM settings WHERE key='print_layout'"))) {
+    await q("UPDATE settings SET value='A4' WHERE key='invoice_format' AND value='A6'");
+    await q("INSERT INTO settings(key,value) VALUES('print_layout',$1) ON CONFLICT(key) DO NOTHING",
+      [JSON.stringify(DEFAULT_LAYOUT)]);
+  }
+
   const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'(+237) 696 52 86 10 / 672 38 08 03', shop_niu:'',
     kilo_price:'700', default_delay:'2', invoice_seq:'1', order_seq:'0',
     max_discount_percent:'100',
-    invoice_format:'A6', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };
+    invoice_format:'A4', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };
   for (const [k, v] of Object.entries(DEFAULTS))
     await q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING', [k, v]);
 }

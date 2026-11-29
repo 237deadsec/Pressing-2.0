@@ -1,0 +1,33 @@
+const { Router } = require('../router');
+const { q1, qAll } = require('../db');
+const { DATE_RE, APP_TZ } = require('../config');
+const { auth } = require('../middleware');
+
+const router = Router();
+
+// Date locale (Douala) de la livraison, c'est-à-dire de l'émission de la facture.
+const INVOICE_DAY = `(o.delivered_at::timestamptz AT TIME ZONE '${APP_TZ.replace(/'/g, '')}')::date`;
+
+/* GET /api/invoices — historique des factures émises (commandes livrées).
+   Filtres : q (n° de facture, code, client, téléphone), from/to (AAAA-MM-JJ). */
+router.get('/', auth('orders.view'), async (req, res) => {
+  const { q: search, from, to, page = '1' } = req.query;
+  const w = ['o.invoice_no IS NOT NULL'], a = [];
+  let n = 0;
+  if (search) {
+    w.push(`(o.invoice_no ILIKE $${++n} OR o.code ILIKE $${n} OR o.client_name ILIKE $${n} OR o.phone ILIKE $${n})`);
+    a.push(`%${String(search).slice(0, 80)}%`);
+  }
+  if (DATE_RE.test(from || '')) { w.push(`${INVOICE_DAY} >= $${++n}::date`); a.push(from); }
+  if (DATE_RE.test(to || '')) { w.push(`${INVOICE_DAY} <= $${++n}::date`); a.push(to); }
+  const where = 'WHERE ' + w.join(' AND ');
+  const limit = 50, pg = Math.max(1, parseInt(page) || 1), offset = (pg - 1) * limit;
+  const tot = await q1(`SELECT COUNT(*)::int c, COALESCE(SUM(o.total),0)::int amount FROM orders o ${where}`, a);
+  const rows = await qAll(`SELECT o.id, o.code, o.invoice_no, o.client_id, o.client_name, o.phone, o.total, o.status,
+      o.day, o.delivered_at, COALESCE(p.t,0)::int paid_total, (o.total - COALESCE(p.t,0))::int balance
+    FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
+    ${where} ORDER BY o.invoice_no DESC LIMIT ${limit} OFFSET ${offset}`, a);
+  res.json({ invoices: rows, total: tot.c, amount: tot.amount, page: pg, pages: Math.ceil(tot.c / limit) });
+});
+
+module.exports = router;

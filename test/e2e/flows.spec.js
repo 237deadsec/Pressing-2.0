@@ -18,6 +18,8 @@ test.afterEach(() => {
 
 const nav = (page, id) => page.click(`#nav button[data-page="${id}"]`);
 const modal = (page) => page.locator('#generic-modal.open #generic-modal-body');
+// Bon / facture : aperçu à l'échelle du papier, dans une iframe (public/print.js).
+const sheet = (page) => page.frameLocator('#generic-modal.open .print-preview-frame').locator('body');
 
 test('connexion par le formulaire avec changement du mot de passe initial', async ({ page }) => {
   await page.goto('/');
@@ -49,7 +51,7 @@ test('commande par article : création, statuts jusqu\'à la livraison, facture'
   await page.fill('#o-phone', '+237 690 11 22 33');
   await page.selectOption('#o-payment', 'Espèces');
   await page.click('#submit-order-btn');
-  await expect(modal(page)).toContainText('Awa Mballa');
+  await expect(sheet(page)).toContainText('Awa Mballa');
   await expect(modal(page).locator('a[href^="https://wa.me/237690112233?"]')).toHaveCount(1);
   await page.evaluate(() => closeModal());
   await expect(page.locator('#cart-section')).toBeHidden();
@@ -61,8 +63,9 @@ test('commande par article : création, statuts jusqu\'à la livraison, facture'
     await page.getByRole('button', { name: btn }).click();
     await expect(page.locator('#order-detail-content .badge').first()).toContainText(label);
   }
-  await page.getByRole('button', { name: /Facture/ }).click();
+  await page.locator('#order-detail-content').getByRole('button', { name: /Facture/ }).click();
   await expect(modal(page)).toContainText('Facture');
+  await expect(sheet(page)).toContainText('FAC-');
   await page.evaluate(() => closeModal());
 });
 
@@ -76,7 +79,7 @@ test('commande à crédit avec acompte, puis encaissement du solde', async ({ pa
   await expect(page.locator('#acompte-section')).toBeVisible();
   await page.fill('#o-acompte', '100');
   await page.click('#submit-order-btn');
-  await expect(modal(page)).toContainText('Client Crédit');
+  await expect(sheet(page)).toContainText('Client Crédit');
   await page.evaluate(() => closeModal());
 
   await nav(page, 'creances');
@@ -96,7 +99,7 @@ test('commande au kilo et modification d\'une commande déposée', async ({ page
   await page.fill('#o-kitems', '3 chemises, 1 drap');
   await page.fill('#o-client', 'Client Kilo');
   await page.click('#submit-order-btn');
-  await expect(modal(page)).toContainText('3 chemises');
+  await expect(sheet(page)).toContainText('3 chemises');
   await page.evaluate(() => closeModal());
 
   // Ouverture d'une fenêtre juste après en avoir fermé une : elle doit rester ouverte.
@@ -243,5 +246,5 @@ test('caissier : menus limités à ses droits, peut encaisser une commande', asy
   await page.locator('#catalog-grid button').first().click();
   await page.fill('#o-client', 'Client Caisse');
   await page.click('#submit-order-btn');
-  await expect(modal(page)).toContainText('Client Caisse');
+  await expect(sheet(page)).toContainText('Client Caisse');
 });
