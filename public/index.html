@@ -541,6 +541,30 @@ input:focus,select:focus,textarea:focus{
       </div>
     </div>
 
+    <!-- CAISSE DU JOUR (P4.0) -->
+    <div class="page" id="p-cash">
+      <div class="card">
+        <h2>&#129518; Caisse du jour</h2>
+        <div class="search-bar" id="cash-day-wrap">
+          <input id="cash-day" type="date"> <button class="btn btn-sm" onclick="loadCash()">Afficher</button>
+        </div>
+        <div id="cash-content"></div>
+        <div id="cash-close-form" class="mt-16">
+          <h3>Clôturer la journée</h3>
+          <div class="grid3">
+            <div class="form-group"><label>Espèces comptées dans la caisse (F)</label><input id="cash-counted" type="number" min="0" step="1" inputmode="numeric" oninput="updateCashDiff()"></div>
+            <div class="form-group"><label>Remarque (obligatoire s'il y a un écart)</label><input id="cash-note" maxlength="300"></div>
+            <div class="form-group"><label>&nbsp;</label><div id="cash-diff" style="font-weight:700;padding-top:8px"></div></div>
+          </div>
+          <button class="btn" onclick="closeCash()">Clôturer la caisse</button>
+        </div>
+      </div>
+      <div class="card mt-16" id="cash-history-card">
+        <h3>Clôtures des 30 derniers jours</h3>
+        <div id="cash-history" style="overflow-x:auto"></div>
+      </div>
+    </div>
+
     <!-- DÉPENSES (P4.1) -->
     <div class="page" id="p-expenses">
       <div class="card">
@@ -662,6 +686,7 @@ input:focus,select:focus,textarea:focus{
             <option value="create_subscription">Créer abonnement</option>
             <option value="create_expense">Créer dépense</option>
             <option value="delete_expense">Annuler dépense</option>
+            <option value="cash_close">Clôture de caisse</option>
             <option value="update_subscription">Modifier abonnement</option>
             <option value="use_subscription">Utiliser abonnement</option>
             <option value="create_user">Créer utilisateur</option>

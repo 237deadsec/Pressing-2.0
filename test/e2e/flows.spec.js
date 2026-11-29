@@ -214,6 +214,22 @@ test('dépenses : saisie par le gérant, visible dans la liste et les rapports',
   await expect(list).not.toContainText('Bidons');
 });
 
+test('caisse du jour : attendu calculé, écart à justifier, clôture définitive', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  await nav(page, 'cash');
+  await expect(page.locator('#cash-content')).toContainText('Attendu dans la caisse');
+  const expected = Number((await page.locator('#cash-expected').innerText()).replace(/\D/g, ''));
+  await page.fill('#cash-counted', String(expected + 100));
+  await expect(page.locator('#cash-diff')).toContainText('+100');
+  await page.click('text=Clôturer la caisse');
+  await expect(page.locator('.toast-err')).toContainText(/écart/i); // remarque obligatoire
+  await page.fill('#cash-note', 'pourboire <i>client</i>');
+  await page.click('text=Clôturer la caisse');
+  await expect(page.locator('#cash-content')).toContainText('Journée clôturée');
+  await expect(page.locator('#cash-close-form')).toBeHidden();
+  await expect(page.locator('#cash-history')).toContainText('pourboire <i>client</i>');
+});
+
 test('caissier : menus limités à ses droits, peut encaisser une commande', async ({ page }) => {
   await loginAs(page, 'caissier');
   const ids = await page.$$eval('#nav button', (bs) => bs.map((b) => b.dataset.page));
@@ -231,6 +247,10 @@ test('caissier : menus limités à ses droits, peut encaisser une commande', asy
   await expect(page.locator('#expenses-list')).toContainText('Ticket de bus');
   await expect(page.locator('#expenses-list')).not.toContainText('Bidons');
   await expect(page.locator('#expenses-list button', { hasText: 'Annuler' })).toHaveCount(0);
+  expect(ids).toContain('cash');
+  await nav(page, 'cash');
+  await expect(page.locator('#cash-day-wrap')).toBeHidden();
+  await expect(page.locator('#cash-history-card')).toBeHidden();
   const r = await page.request.put('/api/settings', { data: { shop_name: 'x', kilo_price: 1, default_delay: 1, max_discount_percent: 1 } });
   expect(r.status()).toBe(403);
   await nav(page, 'neworder');

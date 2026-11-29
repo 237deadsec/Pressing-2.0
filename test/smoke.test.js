@@ -316,6 +316,63 @@ describe('base vierge', () => {
     assert.equal(r.data.expenses.length, 2, 'sauvegarde : dépenses incluses, annulées comprises');
   });
 
+  test('clôture de caisse (P4.0) et encaissements à la date du paiement', async () => {
+    const gerant = await login(srv.base, 'gerant', 'nouveau-mdp');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const ok = (r) => assert.equal(r.status, 200, JSON.stringify(r.data));
+    const item = (await gerant('GET', '/api/catalog')).data[0];
+
+    // Une commande « ancienne » (créée le 01/10) réglée le 15/11 à 23 h 30 UTC,
+    // soit le 16/11 à 0 h 30 à Kribi : le paiement compte pour le 16/11.
+    let r = await gerant('POST', '/api/orders', { client: 'Caisse Test', phone: '699000077', payment: 'Crédit', type: 'article', items: [{ id: item.id, qty: 2 }] });
+    ok(r);
+    const old = r.data;
+    await sql(name, "UPDATE orders SET day='2026-10-01', created_at='2026-10-01T09:00:00.000Z' WHERE id=$1", [old.id]);
+    await sql(name, "INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,700,'Espèces','2026-11-15T23:30:00.000Z','caissier'), ($1,300,'Mobile Money','2026-11-16T10:00:00.000Z','gerant')", [old.id]);
+    ok(await gerant('POST', '/api/expenses', { category: 'Eau', label: 'Facture eau', amount: 200, method: 'Espèces', day: '2026-11-16' }));
+
+    r = await gerant('GET', '/api/reports?from=2026-11-16&to=2026-11-16');
+    assert.equal(r.data.encaissements, 1000, 'paiements du 16/11 comptés, même si la commande date du 01/10');
+    r = await gerant('GET', '/api/reports?from=2026-11-15&to=2026-11-15');
+    assert.equal(r.data.encaissements, 0, '23 h 30 UTC = lendemain à Kribi');
+
+    r = await gerant('GET', '/api/cash?day=2026-11-16');
+    ok(r);
+    assert.equal(r.data.cash, 700);
+    assert.equal(r.data.momo, 300);
+    assert.equal(r.data.expenses_cash, 200);
+    assert.equal(r.data.expected_cash, 500);
+    assert.deepEqual(r.data.byUser.map((u) => [u.user, u.cash, u.momo]), [['caissier', 700, 0], ['gerant', 0, 300]]);
+
+    // Écart sans explication refusé ; clôture unique et définitive
+    r = await gerant('POST', '/api/cash/close', { day: '2026-11-16', counted_cash: 450 });
+    assert.equal(r.status, 400);
+    r = await gerant('POST', '/api/cash/close', { day: '2026-11-16', counted_cash: 450, note: 'monnaie rendue en trop' });
+    ok(r);
+    assert.equal(r.data.diff, -50);
+    r = await gerant('POST', '/api/cash/close', { day: '2026-11-16', counted_cash: 500 });
+    assert.equal(r.status, 409);
+    r = await gerant('GET', '/api/cash/history?from=2026-11-01&to=2030-01-01');
+    assert.equal(r.data.length, 1);
+    r = await gerant('GET', '/api/activity-log?action=cash_close');
+    assert.equal(r.data.total, 1);
+
+    // Caissier : seulement aujourd'hui, pas d'historique
+    r = await caissier('GET', '/api/cash?day=2026-11-16');
+    ok(r);
+    assert.notEqual(r.data.day, '2026-11-16');
+    r = await caissier('GET', '/api/cash/history');
+    assert.equal(r.status, 403);
+    for (const bad of [{ counted_cash: -1 }, { counted_cash: '' }, {}, { counted_cash: 0, note: 'x', day: '2999-01-01' }]) {
+      r = await gerant('POST', '/api/cash/close', { day: '2026-11-17', ...bad });
+      assert.equal(r.status, 400, JSON.stringify(bad));
+    }
+    const today = (await caissier('GET', '/api/cash')).data.day;
+    r = await caissier('POST', '/api/cash/close', { day: '2026-11-17', counted_cash: 0, note: 'test' });
+    ok(r);
+    assert.equal(r.data.day, today, 'le caissier clôture seulement le jour même');
+  });
+
   test('tables protégées par RLS (API publique de Supabase)', async () => {
     const { rows } = await sql(name, `SELECT relname FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace AND NOT relrowsecurity`);
     assert.deepEqual(rows, []);
