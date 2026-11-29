@@ -5,6 +5,33 @@ const { auth } = require('../middleware');
 
 const router = Router();
 
+/* Découpage d'une période en jours, semaines (lundi → dimanche) ou mois.
+   Travaille sur des dates 'YYYY-MM-DD' en UTC pour éviter tout décalage horaire. */
+const GROUPS = ['day', 'week', 'month'];
+const iso = (d) => d.toISOString().slice(0, 10);
+const parseDay = (s) => new Date(s + 'T00:00:00Z');
+function periodStart(day, group) {
+  const d = parseDay(day);
+  if (group === 'week') d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  if (group === 'month') d.setUTCDate(1);
+  return iso(d);
+}
+function nextPeriod(start, group) {
+  const d = parseDay(start);
+  if (group === 'day') d.setUTCDate(d.getUTCDate() + 1);
+  else if (group === 'week') d.setUTCDate(d.getUTCDate() + 7);
+  else d.setUTCMonth(d.getUTCMonth() + 1);
+  return iso(d);
+}
+function listPeriods(from, to, group) {
+  const out = [];
+  for (let k = periodStart(from, group); k <= to && out.length < 400; k = nextPeriod(k, group)) {
+    const end = iso(new Date(parseDay(nextPeriod(k, group)).getTime() - 864e5));
+    out.push({ key: k, from: k < from ? from : k, to: end > to ? to : end, n: 0, ca: 0, encaisse: 0, depenses: 0 });
+  }
+  return out;
+}
+
 /* GET /api/stats — dashboard */
 router.get('/stats', auth('stats.view'), async (req, res) => {
   const t = localDate();
@@ -78,8 +105,25 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
   const expenses = hasPermission(req.user.role, 'expenses.view')
     ? (await q1('SELECT COALESCE(SUM(amount),0)::int total FROM expenses WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2', [from, to])).total
     : null;
+  // Ventes par jour / semaine / mois (?group=day|week|month), toutes les périodes
+  // de l'intervalle, même vides, pour que le tableau n'ait pas de trou.
+  const group = GROUPS.includes(req.query.group) ? req.query.group : 'day';
+  const periods = listPeriods(from, to, group);
+  const idx = Object.fromEntries(periods.map((p, i) => [p.key, i]));
+  const paidByOrder = Object.fromEntries((await qAll(`SELECT p.order_id, SUM(p.amount)::int t FROM payments p
+    JOIN orders o ON o.id=p.order_id WHERE o.day BETWEEN $1 AND $2 AND o.status!='annule' GROUP BY p.order_id`, [from, to]))
+    .map(r => [r.order_id, r.t]));
+  for (const o of rows) {
+    const p = periods[idx[periodStart(o.day, group)]];
+    if (!p) continue;
+    p.n++; p.ca += o.total; p.encaisse += paidByOrder[o.id] || 0;
+  }
+  if (expenses !== null) {
+    const ex = await qAll('SELECT day, SUM(amount)::int v FROM expenses WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2 GROUP BY day', [from, to]);
+    for (const e of ex) { const p = periods[idx[periodStart(e.day, group)]]; if (p) p.depenses += e.v; }
+  }
   res.json({
-    from, to, ca, expenses, n: rows.length, avg: rows.length ? Math.round(ca / rows.length) : 0,
+    from, to, group, periods, ca, expenses, n: rows.length, avg: rows.length ? Math.round(ca / rows.length) : 0,
     kg: Math.round(kg * 100) / 100, caKilo, discounts, encaissements: encaissements.total,
     byDay: Object.entries(byDay).sort().map(([day, v]) => ({ day, v })),
     byPay, top: Object.values(top).sort((a, b) => b.qty - a.qty).slice(0, 10), credits, cancelled
