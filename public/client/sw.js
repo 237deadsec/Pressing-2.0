@@ -5,7 +5,7 @@
    • Notifications push : une par changement de statut. */
 'use strict';
 const CACHE = 'pt-__V__';
-const SHELL = ['/client/', '/client/app.js?v=__V__', '/client/style.css?v=__V__', '/icons/icon-192.png'];
+const SHELL = ['/client/', '/client/app.js?v=__V__', '/client/style.css?v=__V__', '/css/tokens.css?v=__APPV__', '/fonts/jakarta.woff2', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

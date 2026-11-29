@@ -15,6 +15,8 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const { PORTAL_TOKEN_RE } = require('../portal');
+// Jetons de design partagés (/css/tokens.css), servis et versionnés par src/shell.js.
+const { APP_VERSION } = require('../shell');
 
 function read(name) {
   for (const dir of [path.join(__dirname, '..', '..', 'public', 'client'), path.resolve('public', 'client')]) {
@@ -25,9 +27,9 @@ function read(name) {
 }
 
 const JS = read('app.js'), CSS = read('style.css'), SW = read('sw.js'), RAW_HTML = read('index.html');
-const VERSION = crypto.createHash('sha256').update(String(JS)).update(String(CSS)).update(String(RAW_HTML)).update(String(SW))
+const VERSION = crypto.createHash('sha256').update(String(JS)).update(String(CSS)).update(String(RAW_HTML)).update(String(SW)).update(APP_VERSION)
   .digest('hex').slice(0, 10);
-const HTML = RAW_HTML && RAW_HTML.replace(/__V__/g, VERSION);
+const HTML = RAW_HTML && RAW_HTML.replace(/__V__/g, VERSION).replace(/__APPV__/g, APP_VERSION);
 
 const router = express.Router();
 
@@ -45,7 +47,7 @@ router.get('/client/style.css', (req, res) => {
 });
 router.get('/client/sw.js', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
-  res.type('application/javascript').send(SW.replace(/__V__/g, VERSION));
+  res.type('application/javascript').send(SW.replace(/__V__/g, VERSION).replace(/__APPV__/g, APP_VERSION));
 });
 router.get('/client/manifest.webmanifest', (req, res) => {
   const t = String(req.query.t || '');
@@ -55,7 +57,7 @@ router.get('/client/manifest.webmanifest', (req, res) => {
     id: '/client/', name: 'Light Pressing — Suivi de mes vêtements', short_name: 'Mon pressing',
     description: 'Suivez vos commandes au pressing, étape par étape.',
     start_url: start, scope: '/client/', display: 'standalone', orientation: 'portrait',
-    background_color: '#0b1020', theme_color: '#0b1020', lang: 'fr',
+    background_color: '#eef1f7', theme_color: '#2f5df4', lang: 'fr',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

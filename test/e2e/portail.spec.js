@@ -44,7 +44,7 @@ test('le client confirme son numéro puis suit sa commande étape par étape', a
   const card = c.locator(`#o-${orderCode}`);
   await expect(card).toBeVisible();
   await expect(card.locator('.pt-pill')).toHaveText('Déposé');
-  await expect(card.locator('.pt-left')).toHaveText(/1\s?500 F|[\d\s ]+ F/);
+  await expect(card.locator('.pt-left')).toHaveText(/^1\s?500\sF$/);
   await expect(card.locator('.pt-step[aria-current="step"] b')).toHaveText('Déposé');
 
   // Le personnel fait avancer la commande ; le client actualise.
