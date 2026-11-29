@@ -194,14 +194,14 @@ test('utilisateurs, paramètres, rapports et journal', async ({ page }) => {
   await expect(page.locator('#s-addr')).toHaveValue('Kribi, Cameroun');
 
   await nav(page, 'reports');
-  await expect(page.locator('#report-content')).toContainText(/CA|Commandes/);
+  await expect(page.locator('#report-content')).toContainText("Chiffre d'affaires");
   const dl = page.waitForEvent('download');
   await page.click('text=CSV');
   expect((await dl).suggestedFilename()).toMatch(/^rapport_.*\.csv$/);
 
   await nav(page, 'activity');
   // Le tableau lui-même (pas les options du filtre, qui contiennent aussi « commande »).
-  await expect(page.locator('#activity-list tbody')).toContainText('create_order');
+  await expect(page.locator('#activity-list tbody')).toContainText('Nouvelle commande');
   await nav(page, 'dashboard');
   await expect(page.locator('#dash-stats')).not.toBeEmpty();
 });
