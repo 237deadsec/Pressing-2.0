@@ -69,6 +69,29 @@ test('commande par article : création, statuts jusqu\'à la livraison, facture'
   await page.evaluate(() => closeModal());
 });
 
+test('lavage express : le bouton applique les prix express du catalogue', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  await nav(page, 'neworder');
+  const cat = await page.evaluate(() => CAT.find((c) => c.price_express > 0 && c.price_express !== c.price));
+  expect(cat, 'un article du catalogue a un prix express').toBeTruthy();
+  const tile = page.locator(`#catalog-grid .cat-tile[data-id="${cat.id}"]`);
+  await tile.click();
+  await expect(page.locator('#order-total')).toHaveText(await page.evaluate((v) => fmt(v), cat.price));
+  await page.click('#express-toggle');
+  await expect(page.locator('#o-express')).toBeChecked();
+  await expect(page.locator('#order-total')).toHaveText(await page.evaluate((v) => fmt(v), cat.price_express));
+  await expect(tile).toContainText('Express');
+  await page.fill('#o-client', 'Client Express');
+  await page.click('#submit-order-btn');
+  await expect(sheet(page)).toContainText('Client Express');
+  await page.evaluate(() => closeModal());
+  // Après validation, on revient aux prix normaux pour la commande suivante
+  await expect(page.locator('#o-express')).not.toBeChecked();
+  const list = await api(page, 'GET', '/api/orders?q=Client%20Express');
+  const o = (list.orders || list.rows || list)[0];
+  expect(o.total).toBe(cat.price_express);
+});
+
 test('commande à crédit avec acompte, puis encaissement du solde', async ({ page }) => {
   await loginAs(page, 'gerant');
   await nav(page, 'neworder');
@@ -195,6 +218,15 @@ test('utilisateurs, paramètres, rapports et journal', async ({ page }) => {
 
   await nav(page, 'reports');
   await expect(page.locator('#report-content')).toContainText("Chiffre d'affaires");
+  await expect(page.locator('#report-content')).toContainText('Ventes par jour');
+  for (const [g, label] of [['week', 'Ventes par semaine'], ['month', 'Ventes par mois']]) {
+    await page.click(`#rp-group [data-g="${g}"]`);
+    await expect(page.locator('#report-content')).toContainText(label);
+  }
+  await expect(page.locator('#report-content .rp-periods tfoot')).toContainText('Total');
+  // Les graduations de l'axe restent rondes (jamais 666 / 333)
+  const ticks = await page.locator('#rp-chart text.axis').allTextContents();
+  expect(ticks.join(' ')).not.toMatch(/\b\d*(333|666)\b/);
   const dl = page.waitForEvent('download');
   await page.click('text=CSV');
   expect((await dl).suggestedFilename()).toMatch(/^rapport_.*\.csv$/);

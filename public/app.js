@@ -358,7 +358,16 @@ const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ST_ORDER = [["depose", "Déposées"], ["traitement", "En traitement"], ["pret", "Prêtes"], ["livre", "Livrées"]];
 const shortDate = d => d ? new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "-";
 const fmtN = n => (n || 0).toLocaleString("fr-FR").replace(/\u202f/g, "\u00a0");
-const compact = n => n >= 1e6 ? (n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " M" : n >= 1e3 ? Math.round(n / 1e3).toLocaleString("fr-FR") + " k" : String(n);
+const compact = n => { n = Math.round(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " M" : a >= 1e3 ? (n / 1e3).toLocaleString("fr-FR", { maximumFractionDigits: a < 1e4 ? 1 : 0 }) + " k" : String(n); };
+// Graduations "rondes" pour un axe : pas de 1, 2, 2,5 ou 5 × 10^k, environ 4 intervalles (jamais 666 / 1333)
+function niceTicks(max, target = 4) {
+    max = Math.max(1, max);
+    const raw = max / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= raw);
+    const s = step < 1 ? 1 : step, top = Math.ceil(max / s) * s, ticks = [];
+    for (let v = 0; v <= top + 1e-9; v += s) ticks.push(Math.round(v));
+    return { top, ticks };
+}
 
 function countUp(el, to, suffix = "") {
     if (REDUCED_MOTION || DASH_SEEN || !to) { el.textContent = fmtN(to); if (suffix) el.insertAdjacentHTML("beforeend", `<small>${suffix}</small>`); return; }
@@ -427,16 +436,18 @@ function renderKpis(t) {
 function drawRevenueChart(days) {
     const box = $("dash-chart");
     if (!box || !days) return;
-    const W = Math.max(280, box.clientWidth), H = 220, padL = 40, padB = 26, padT = 22;
     const max = Math.max(...days.map(d => d.ca), 1);
-    const nice = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); return Math.ceil(max / p) * p; })();
-    const iw = W - padL, ih = H - padB - padT, slot = iw / days.length, bw = Math.min(44, slot * .56);
+    const { top: nice, ticks } = niceTicks(max);
+    // Marge gauche calculée sur l'étiquette la plus longue : rien ne déborde du cadre
+    const labels = ticks.map(compact), padL = 14 + Math.max(...labels.map(l => l.length)) * 6.6;
+    const W = Math.max(280, box.clientWidth), H = 220, padB = 26, padT = 24, padR = 6;
+    const iw = W - padL - padR, ih = H - padB - padT, slot = iw / days.length, bw = Math.min(44, slot * .56);
     const y = v => padT + ih - v / nice * ih;
     let g = "";
-    for (let i = 0; i <= 3; i++) {
-        const v = nice * i / 3, yy = y(v);
-        g += `<line class="gridline" x1="${padL}" x2="${W}" y1="${yy}" y2="${yy}"/><text class="axis" x="${padL - 8}" y="${yy + 4}" text-anchor="end">${compact(v)}</text>`;
-    }
+    ticks.forEach((v, i) => {
+        const yy = y(v);
+        g += `<line class="gridline" x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}"/><text class="axis" x="${padL - 8}" y="${yy + 4}" text-anchor="end">${labels[i]}</text>`;
+    });
     const bars = days.map((d, i) => {
         const x = padL + slot * i + (slot - bw) / 2, hgt = Math.max(d.ca ? 3 : 0, ih * d.ca / nice), isToday = i === days.length - 1;
         const r = Math.min(8, bw / 2, hgt);
@@ -520,10 +531,27 @@ function renderCatalogGrid() {
           <span class="cq" aria-hidden="true"></span>
           <span class="ci">${esc(t.icon)}</span>
           <span class="cn">${esc(t.name)}</span>
-          <span class="cp">${fmt(t.price)}</span>
+          <span class="cp">${fmt(unitPrice(t))}${EXPRESS && t.price_express > 0 ? '<i class="xp">Express</i>' : ""}</span>
         </button>`).join("")}</div></div>`;
     }
     $("catalog-grid").innerHTML = html;
+    $("o-express") && ($("o-express").checked = EXPRESS);
+    if (CART.length) renderCart();
+}
+
+/* Lavage express : bascule tous les prix (catalogue + panier) sur le prix express.
+   Un article sans prix express (0) garde son prix normal, comme côté serveur. */
+let EXPRESS = false;
+try { EXPRESS = sessionStorage.getItem("pp_express") === "1"; } catch (e) {}
+const unitPrice = c => EXPRESS && c.price_express > 0 ? c.price_express : c.price;
+function setExpress(on) {
+    EXPRESS = !!on;
+    try { sessionStorage.setItem("pp_express", EXPRESS ? "1" : "0"); } catch (e) {}
+    $("o-express") && ($("o-express").checked = EXPRESS);
+    $("p-neworder") && $("p-neworder").classList.toggle("is-express", EXPRESS);
+    CART.forEach(it => { const c = CAT.find(x => x.id === it.id); if (c) it.price = unitPrice(c); });
+    renderCatalogGrid();
+    renderCart();
 }
 
 function addToCart(e) {
@@ -532,7 +560,7 @@ function addToCart(e) {
         id: a.id,
         name: a.name,
         icon: a.icon,
-        price: a.price,
+        price: unitPrice(a),
         qty: 1
     }), renderCart())
 }
@@ -544,7 +572,7 @@ function renderCart() {
     const n = CART.reduce((a, t) => a + t.qty, 0);
     $("cart-section").classList.toggle("hidden", !CART.length);
     $("cart-empty") && $("cart-empty").classList.toggle("hidden", !!CART.length);
-    $("cart-count") && ($("cart-count").textContent = n ? n + (n > 1 ? " articles" : " article") : "");
+    $("cart-count") && ($("cart-count").innerHTML = (n ? n + (n > 1 ? " articles" : " article") : "") + (EXPRESS && "article" === orderType ? ' <span class="badge badge-xp">Express</span>' : ""));
     $("cart-body").innerHTML = CART.map((t, e) => `<tr>
     <td class="cart-n"><span class="ci">${esc(t.icon)}</span><span><b>${esc(t.name)}</b><small>${fmt(t.price)} l'unité</small></span></td>
     <td class="cart-q"><div class="stepper">
@@ -583,7 +611,7 @@ function updateTotal() {
 }
 
 function setOrderType(a) {
-    orderType = a, $$("#order-type-tabs button").forEach((t, e) => t.classList.toggle("active", e === ("article" === a ? 0 : 1))), $("article-section").classList.toggle("hidden", "article" !== a), $("kilo-section").classList.toggle("hidden", "kilo" !== a), updateTotal()
+    orderType = a, $$("#order-type-tabs button").forEach((t, e) => t.classList.toggle("active", e === ("article" === a ? 0 : 1))), $("article-section").classList.toggle("hidden", "article" !== a), $("kilo-section").classList.toggle("hidden", "kilo" !== a), $("express-toggle") && $("express-toggle").classList.toggle("hidden", "kilo" === a), renderCart()
 }
 
 document.addEventListener("input", t => {
@@ -627,7 +655,8 @@ async function submitOrder() {
                 discount: parseInt($("o-discount")?.value) || 0,
                 discount_reason: $("o-disc-reason")?.value || "",
                 acompte: parseInt($("o-acompte")?.value) || 0,
-                acompte_method: $("o-acompte-method")?.value || "Espèces"
+                acompte_method: $("o-acompte-method")?.value || "Espèces",
+                express: "article" === orderType && EXPRESS
             },
             a = ("article" === orderType ? e.items = CART.map(t => ({
                 id: t.id,
@@ -636,7 +665,7 @@ async function submitOrder() {
                 method: "POST",
                 body: JSON.stringify(e)
             }));
-        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), showReceipt(a, "depot", { justCreated: true })
+        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), EXPRESS && setExpress(false), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), showReceipt(a, "depot", { justCreated: true })
     } catch (t) {
         toast(t.message, "err")
     }
@@ -1563,15 +1592,90 @@ async function useSub(id) {
 
 /* ══════ SECTION 14 : RAPPORTS ═══════════════════════════════════ */
 
+/* Rapports des ventes par jour, semaine ou mois.
+   Le regroupement choisit aussi une plage par défaut adaptée (30 jours, 12 semaines, 12 mois). */
+let RP_GROUP = "day", RP_BOUND = false;
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const RP_UNIT = { day: "jour", week: "semaine", month: "mois" };
+function rpRange(kind) {
+    const t = new Date(), f = new Date(t), to = new Date(t);
+    if (kind === "day") f.setDate(t.getDate() - 29);
+    else if (kind === "weekGroup") f.setDate(t.getDate() - ((t.getDay() + 6) % 7) - 7 * 11);
+    else if (kind === "monthGroup") { f.setDate(1); f.setMonth(t.getMonth() - 11); }
+    else if (kind === "week") f.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+    else if (kind === "month") f.setDate(1);
+    else if (kind === "lastmonth") { f.setDate(1); f.setMonth(t.getMonth() - 1); to.setDate(0); }
+    else if (kind === "year") f.setMonth(0, 1);
+    return [ymd(f), ymd(to)];
+}
+function rpSetGroup(g, withRange) {
+    RP_GROUP = g;
+    $$("#rp-group button").forEach(b => { const on = b.dataset.g === g; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    if (withRange) { const [f, t] = rpRange(g === "day" ? "day" : g + "Group"); $("rp-from").value = f; $("rp-to").value = t; }
+    $$("#rp-presets button").forEach(b => b.classList.remove("on"));
+}
 function initReports() {
-    var t = new Date,
-        e = new Date;
-    e.setDate(e.getDate() - 29), $("rp-from").value = e.toISOString().slice(0, 10), $("rp-to").value = t.toISOString().slice(0, 10), loadReports()
+    if (!RP_BOUND) {
+        RP_BOUND = true;
+        $("rp-group").addEventListener("click", e => { const b = e.target.closest("button[data-g]"); if (!b) return; rpSetGroup(b.dataset.g, true); loadReports(); });
+        $("rp-presets").addEventListener("click", e => {
+            const b = e.target.closest("button[data-p]"); if (!b) return;
+            const [f, t] = rpRange(b.dataset.p);
+            // L'année se lit par mois ; les plages courtes par jour
+            rpSetGroup(b.dataset.p === "year" ? "month" : "day", false);
+            $("rp-from").value = f; $("rp-to").value = t;
+            b.classList.add("on");
+            loadReports();
+        });
+        ["rp-from", "rp-to"].forEach(id => $(id).addEventListener("change", () => $$("#rp-presets button").forEach(b => b.classList.remove("on"))));
+    }
+    if (!$("rp-from").value) rpSetGroup(RP_GROUP, true);
+    loadReports();
+}
+
+// Libellé lisible d'une période : "lun. 24 nov. 2026", "Du 24 nov. au 30 nov.", "Novembre 2026"
+function rpLabel(p, g, short) {
+    const d = new Date(p.key + "T12:00:00"), e = new Date(p.to + "T12:00:00"), f = new Date(p.from + "T12:00:00");
+    if (g === "month") return short ? d.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "") : d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }).replace(/^./, c => c.toUpperCase());
+    if (g === "week") return short ? f.toLocaleDateString("fr-FR", { day: "numeric", month: "numeric" }) : `Du ${f.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} au ${e.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+    return short ? d.toLocaleDateString("fr-FR", { day: "numeric", month: "numeric" }) : d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+// Histogramme des ventes par période (même style que le tableau de bord)
+function drawPeriodChart(box, periods, g) {
+    if (!box) return;
+    if (!periods.length) { box.innerHTML = ""; return; }
+    const max = Math.max(1, ...periods.map(p => p.ca)), { top, ticks } = niceTicks(max), labels = ticks.map(compact);
+    const padL = 14 + Math.max(...labels.map(l => l.length)) * 6.6, padR = 6, padT = 16, padB = 26;
+    const W = Math.max(280, box.clientWidth), H = 200, iw = W - padL - padR, ih = H - padT - padB;
+    const slot = iw / periods.length, bw = Math.max(2, Math.min(40, slot * .62));
+    const every = Math.ceil(periods.length / Math.max(1, Math.floor(iw / 46)));
+    const yv = v => padT + ih - v / top * ih;
+    let svg = ticks.map((v, i) => `<line class="gridline" x1="${padL}" x2="${W - padR}" y1="${yv(v)}" y2="${yv(v)}"/><text class="axis" x="${padL - 8}" y="${yv(v) + 4}" text-anchor="end">${labels[i]}</text>`).join("");
+    svg += periods.map((p, i) => {
+        const x = padL + slot * i + (slot - bw) / 2, h = p.ca ? Math.max(3, ih * p.ca / top) : 0, r = Math.min(6, bw / 2, h);
+        const bar = h ? `<path class="bar" d="M${x},${padT + ih} V${padT + ih - h + r} Q${x},${padT + ih - h} ${x + r},${padT + ih - h} H${x + bw - r} Q${x + bw},${padT + ih - h} ${x + bw},${padT + ih - h + r} V${padT + ih} Z" style="animation-delay:${Math.min(i, 30) * 20}ms"><title>${esc(rpLabel(p, g))} : ${fmt(p.ca)}</title></path>` : "";
+        const lab = i % every === 0 ? `<text class="axis" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${esc(rpLabel(p, g, true))}</text>` : "";
+        return bar + lab;
+    }).join("");
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ventes par ${RP_UNIT[g]}">${svg}</svg>`;
+}
+window.addEventListener("resize", () => { if (currentPage === "reports" && lastReport && lastReport.periods) drawPeriodChart($("rp-chart"), lastReport.periods, lastReport.group); });
+
+// Tableau des ventes par période, la plus récente en premier, avec une ligne de total
+function periodTable(r) {
+    const hasExp = r.expenses != null, P = r.periods || [];
+    const sum = k => P.reduce((s, p) => s + p[k], 0);
+    const unit = RP_UNIT[r.group].replace(/^./, c => c.toUpperCase());
+    const head = `<tr><th>${unit}</th><th class="text-right">Commandes</th><th class="text-right">Ventes</th><th class="text-right">Panier moyen</th><th class="text-right">Encaissé</th>${hasExp ? '<th class="text-right">Dépenses</th><th class="text-right">Solde</th>' : ""}</tr>`;
+    const row = (lbl, n, ca, en, dp, cls) => `<tr class="${cls}"><td>${lbl}</td><td class="text-right">${n}</td><td class="text-right"><b>${fmt(ca)}</b></td><td class="text-right">${n ? fmt(Math.round(ca / n)) : "—"}</td><td class="text-right">${fmt(en)}</td>${hasExp ? `<td class="text-right">${fmt(dp)}</td><td class="text-right${en - dp < 0 ? " neg" : ""}">${fmt(en - dp)}</td>` : ""}</tr>`;
+    const body = P.slice().reverse().map(p => row(esc(rpLabel(p, r.group)), p.n, p.ca, p.encaisse, p.depenses, p.n || p.depenses ? "" : "muted")).join("");
+    return `<div class="table-wrap"><table class="rp-periods"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${row("Total", sum("n"), sum("ca"), sum("encaisse"), sum("depenses"), "total")}</tfoot></table></div>`;
 }
 
 async function loadReports() {
     try {
-        var t = await api(`/api/reports?from=${$("rp-from").value}&to=` + $("rp-to").value);
+        var t = await api(`/api/reports?from=${$("rp-from").value}&to=${$("rp-to").value}&group=${RP_GROUP}`);
         lastReport = t;
         const st = (v, l, sub, cls = "") => `<div class="stat-card ${cls}"><div class="lbl">${l}</div><div class="val">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
         const hasExp = t.expenses != null, net = (t.encaissements || 0) - (t.expenses || 0);
@@ -1586,6 +1690,7 @@ async function loadReports() {
           <span>Annulées <b>${t.cancelled?.n || 0}</b> (${fmt(t.cancelled?.v || 0)})</span>
           ${t.kg ? `<span>Au kilo <b>${t.kg} kg</b> · ${fmt(t.caKilo)}</span>` : ""}
         </div>`;
+        if (t.periods) a += `<section class="rp-box rp-sales"><div class="card-head"><div><h3>Ventes par ${RP_UNIT[t.group]}</h3><div class="card-sub">${t.periods.length} ${RP_UNIT[t.group]}${t.periods.length > 1 && t.group !== "month" ? "s" : ""} · du ${frDay(t.from)} au ${frDay(t.to)}</div></div></div><div class="chart rp-chart" id="rp-chart"></div>${periodTable(t)}</section>`;
         const pay = Object.entries(t.byPay || {}), payTot = pay.reduce((s, [, v]) => s + v, 0) || 1;
         const PC = { "Espèces": "var(--success)", "Mobile Money": "var(--warning)", "Crédit": "var(--danger)" };
         a += `<div class="rp-grid"><section class="rp-box"><h3>Par mode de paiement</h3><div class="split">${pay.map(([k, v]) =>
@@ -1594,9 +1699,10 @@ async function loadReports() {
         a += `<section class="rp-box"><h3>Articles les plus demandés</h3>${(t.top || []).length ? `<table class="rp-top"><thead><tr><th>Article</th><th class="text-right">Qté</th><th class="text-right">CA</th></tr></thead><tbody>${t.top.map(x =>
           `<tr><td><div class="rp-bar" style="--w:${Math.round(x.ca / topMax * 100)}%">${esc(x.name)}</div></td><td class="text-right">${x.qty}</td><td class="text-right">${fmt(x.ca)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">Aucun article</div>'}</section></div>`;
         t.credits && t.credits.length && (a += `<section class="rp-box mt-16"><h3>Créances en cours <span class="badge badge-annule">${t.credits.length}</span></h3>
-        <table><thead><tr><th>Code</th><th>Client</th><th class="text-right">Total</th><th class="text-right">Payé</th><th class="text-right">Dû</th></tr></thead><tbody>`, t.credits.forEach(t => {
+        <div class="table-wrap"><table><thead><tr><th>Code</th><th>Client</th><th class="text-right">Total</th><th class="text-right">Payé</th><th class="text-right">Dû</th></tr></thead><tbody>`, t.credits.forEach(t => {
             a += `<tr style="cursor:pointer" onclick="showOrder(${t.id})"><td><b>${esc(t.code)}</b></td><td>${esc(t.client_name)}</td><td class="text-right">${fmt(t.total)}</td><td class="text-right">${fmt(t.paid_total)}</td><td class="text-right" style="color:var(--danger);font-weight:700">${fmt(t.balance)}</td></tr>`
-        }), a += "</tbody></table></section>"), $("report-content").innerHTML = a
+        }), a += "</tbody></table></div></section>"), $("report-content").innerHTML = a;
+        drawPeriodChart($("rp-chart"), t.periods || [], t.group)
     } catch (t) {
         toast(t.message, "err")
     }
@@ -1614,6 +1720,11 @@ function exportReportCSV() {
     csv += 'Indicateur,Valeur\n';
     csv += `CA total,${r.ca}\nCommandes,${r.n}\nPanier moyen,${r.avg}\nEncaissements,${r.encaissements}\nRemises,${r.discounts}\nAnnulées,${r.cancelled?.n||0}\n`;
     if (r.kg) csv += `Poids total (kg),${r.kg}\nCA Kilo,${r.caKilo}\n`;
+    if (r.periods?.length) {
+        const hasExp = r.expenses != null;
+        csv += `\nVentes par ${RP_UNIT[r.group]}\nDu,Au,Commandes,Ventes,Encaissé${hasExp ? ',Dépenses,Solde' : ''}\n`;
+        r.periods.forEach(p => csv += `${p.from},${p.to},${p.n},${p.ca},${p.encaisse}${hasExp ? `,${p.depenses},${p.encaisse - p.depenses}` : ''}\n`);
+    }
     csv += '\nMode de paiement,Montant\n';
     Object.entries(r.byPay||{}).forEach(([k,v]) => csv += `${k},${v}\n`);
     if (r.top?.length) {
@@ -1654,6 +1765,8 @@ function printReport() {
     .rp-box h3{font-size:1rem;margin:16px 0 6px}
     .split-row .lbl{display:flex;justify-content:space-between;font-size:.9rem;opacity:1}
     .split-track{display:none}
+    .rp-chart{display:none}.rp-periods tfoot td{font-weight:700;background:#f5f5f5}.rp-periods tr.muted td{color:#999}
+    .card-sub{font-size:.8rem;opacity:.6}
     .badge{font-weight:700}
     .mt-8{margin-top:8px}.mt-16{margin-top:16px}
     @media print{body{padding:0}}</style></head>

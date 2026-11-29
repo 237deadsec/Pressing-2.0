@@ -112,6 +112,11 @@
               <button class="active" onclick="setOrderType('article')">Par article</button>
               <button onclick="setOrderType('kilo')">Au kilo</button>
             </div>
+            <label class="express-toggle" id="express-toggle" title="Applique les prix express du catalogue">
+              <input type="checkbox" id="o-express" role="switch" onchange="setExpress(this.checked)">
+              <span class="sw" aria-hidden="true"></span>
+              <span><b>Lavage express</b><small>Prix express du catalogue</small></span>
+            </label>
           </div>
 
           <!-- Client -->
@@ -293,8 +298,22 @@
     <div class="page" id="p-reports">
       <div class="card">
         <h2>Rapports</h2>
+        <div class="rp-period">
+          <div class="seg" id="rp-group" role="tablist" aria-label="Regrouper les ventes">
+            <button type="button" data-g="day" class="on" role="tab" aria-selected="true">Par jour</button>
+            <button type="button" data-g="week" role="tab" aria-selected="false">Par semaine</button>
+            <button type="button" data-g="month" role="tab" aria-selected="false">Par mois</button>
+          </div>
+          <div class="chips" id="rp-presets">
+            <button type="button" class="chip" data-p="today">Aujourd'hui</button>
+            <button type="button" class="chip" data-p="week">Cette semaine</button>
+            <button type="button" class="chip" data-p="month">Ce mois</button>
+            <button type="button" class="chip" data-p="lastmonth">Mois dernier</button>
+            <button type="button" class="chip" data-p="year">Cette année</button>
+          </div>
+        </div>
         <div class="search-bar">
-          <input id="rp-from" type="date"> <span class="range-sep">→</span> <input id="rp-to" type="date">
+          <input id="rp-from" type="date" aria-label="Du"> <span class="range-sep">→</span> <input id="rp-to" type="date" aria-label="Au">
           <button class="btn btn-sm" onclick="loadReports()">Générer</button>
           <button class="btn-o btn-sm" onclick="exportReportCSV()" style="margin-left:auto"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>  CSV</button>
           <button class="btn-o btn-sm" onclick="printReport()"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Imprimer</button>
