@@ -852,8 +852,10 @@ async function saveClient(id) {
         await api("/api/clients/" + id, { method: "PUT", body: JSON.stringify(data) });
         closeModal();
         toast("Client modifié", "ok");
-        loadClients();
-        showClientDetail(id);
+        // Dans l'ordre : loadClients() réaffiche la liste et masque la fiche ;
+        // lancés en parallèle, la liste pouvait arriver après la fiche et la cacher.
+        await loadClients();
+        await showClientDetail(id);
     } catch(t) {
         toast(t.message, "err");
     }

@@ -123,9 +123,15 @@ test('clients : création et modification', async ({ page }) => {
   await modal(page).getByRole('button', { name: /Enregistrer/ }).click();
   await expect(page.locator('#clients-body')).toContainText('Nouvelle Cliente');
   await page.locator('#clients-body tr', { hasText: 'Nouvelle Cliente' }).locator('button').click();
+  // La liste des clients répond lentement (réseau du pressing) : elle ne doit
+  // pas masquer la fiche rouverte après l'enregistrement (échec vu en CI).
+  await page.route(/\/api\/clients$/, async (r) => { await new Promise((ok) => setTimeout(ok, 800)); await r.continue(); });
   await page.fill('#edit-cl-name', 'Nouvelle Cliente Modifiée');
+  const listReloaded = page.waitForResponse(/\/api\/clients$/);
   await modal(page).getByRole('button', { name: /Enregistrer/ }).click();
+  await listReloaded;
   await expect(page.locator('#client-detail-title')).toContainText('Modifiée');
+  await expect(page.locator('#client-detail-card')).toBeVisible();
   await page.locator('#client-detail-card button', { hasText: /Retour/ }).click();
   await expect(page.locator('#clients-list-card')).toBeVisible();
 });
