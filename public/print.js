@@ -561,7 +561,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
     }
     html += '<div id="pd-preview" style="max-height:62vh;overflow:auto;padding:4px 0 12px"></div><p id="pd-hint" style="font-size:.78rem;color:var(--ink-3,var(--txt2));margin-top:8px;line-height:1.45"></p>';
     html += `<div class="actions"><button class="btn-o" onclick="closeModal()">Fermer</button>${cfg.extraActions || ''}` +
-      '<button class="btn" id="pd-print">🖨️ Imprimer</button></div>';
+      '<button class="btn" id="pd-print"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Imprimer</button></div>';
     global.showModal(html);
 
     const $ = (id) => document.getElementById(id);

@@ -105,67 +105,71 @@
     </div>
     <!-- NOUVELLE COMMANDE -->
     <div class="page" id="p-neworder">
-      <div class="card">
-        <h2>Nouvelle commande</h2>
-        <div class="tabs" id="order-type-tabs">
-          <button class="active" onclick="setOrderType('article')">Par article</button>
-          <button onclick="setOrderType('kilo')">Au kilo</button>
-        </div>
-
-        <!-- Client -->
-        <div class="grid2 mb-8">
-          <div class="form-group"><label>Client *</label><input id="o-client" placeholder="Nom du client" oninput="searchClient(this.value)"><div id="client-suggest" style="position:relative"></div></div>
-          <div class="form-group"><label>Téléphone</label><input id="o-phone" placeholder="Tél"></div>
-        </div>
-
-        <!-- Articles -->
-        <div id="article-section">
-          <div id="catalog-grid" class="mb-8"></div>
-          <div id="cart-section" class="hidden">
-            <h3 style="font-size:.95rem;margin-bottom:8px">Panier</h3>
-            <table><thead><tr><th>Article</th><th>Qté</th><th>Prix</th><th></th></tr></thead><tbody id="cart-body"></tbody></table>
-          </div>
-        </div>
-
-        <!-- Kilo -->
-        <div id="kilo-section" class="hidden">
-          <div class="grid2 mb-8">
-            <div class="form-group"><label>Poids (kg) *</label><input id="o-weight" type="number" step="0.1" min="0.1"></div>
-            <div class="form-group"><label>Tarif/kg</label><input id="o-pkg" type="number"></div>
-          </div>
-          <div class="form-group"><label>Description des articles</label><textarea id="o-kitems" rows="2" placeholder="Ex: 5 chemises, 3 pantalons..."></textarea></div>
-        </div>
-
-        <!-- Options -->
-        <div class="grid2 mb-8">
-          <div class="form-group"><label>Paiement *</label>
-            <select id="o-payment"><option>Espèces</option><option>Mobile Money</option><option>Crédit</option></select>
-          </div>
-          <div class="form-group"><label>Date retrait</label><input id="o-promise" type="date"></div>
-        </div>
-
-        <!-- Acompte (visible si Crédit) -->
-        <div id="acompte-section" class="hidden">
-          <div class="grid2 mb-8">
-            <div class="form-group"><label>Acompte (FCFA)</label><input id="o-acompte" type="number" min="0" value="0"></div>
-            <div class="form-group"><label>Règlement acompte</label>
-              <select id="o-acompte-method"><option>Espèces</option><option>Mobile Money</option></select>
+      <div class="pos">
+        <div class="card pos-main">
+          <div class="pos-head">
+            <div class="tabs" id="order-type-tabs">
+              <button class="active" onclick="setOrderType('article')">Par article</button>
+              <button onclick="setOrderType('kilo')">Au kilo</button>
             </div>
           </div>
-        </div>
 
-        <!-- Remise (caisse/gérant) -->
-        <div id="discount-section" class="hidden">
+          <!-- Client -->
           <div class="grid2 mb-8">
-            <div class="form-group"><label>Remise (FCFA)</label><input id="o-discount" type="number" min="0" value="0"></div>
-            <div class="form-group"><label>Motif remise</label><input id="o-disc-reason" placeholder="Motif obligatoire"></div>
+            <div class="form-group"><label>Client *</label><input id="o-client" placeholder="Nom du client" autocomplete="off" oninput="searchClient(this.value)"><div id="client-suggest" style="position:relative"></div></div>
+            <div class="form-group"><label>Téléphone</label><input id="o-phone" placeholder="6XX XX XX XX" inputmode="tel"></div>
+          </div>
+
+          <!-- Articles -->
+          <div id="article-section">
+            <div id="catalog-grid"></div>
+          </div>
+
+          <!-- Kilo -->
+          <div id="kilo-section" class="hidden">
+            <div class="grid2 mb-8">
+              <div class="form-group"><label>Poids (kg) *</label><input id="o-weight" type="number" step="0.1" min="0.1" inputmode="decimal"></div>
+              <div class="form-group"><label>Tarif/kg</label><input id="o-pkg" type="number"></div>
+            </div>
+            <div class="form-group"><label>Description des articles</label><textarea id="o-kitems" rows="3" placeholder="Ex : 5 chemises, 3 pantalons…"></textarea></div>
           </div>
         </div>
 
-        <div class="flex justify-between items-center mt-16" style="flex-wrap:wrap;gap:12px">
-          <div style="font-size:1.3rem;font-weight:700" id="order-total">Total : 0 F</div>
-          <button class="btn" onclick="submitOrder()" id="submit-order-btn">&#9989; Valider la commande</button>
-        </div>
+        <aside class="card pos-ticket" aria-label="Récapitulatif de la commande">
+          <div class="pos-ticket-h"><h3>Ticket</h3><span class="pos-count" id="cart-count"></span></div>
+          <div id="cart-section" class="hidden">
+            <table class="cart"><tbody id="cart-body"></tbody></table>
+          </div>
+          <div class="pos-empty" id="cart-empty">Touchez un article à gauche pour l'ajouter.</div>
+
+          <div class="pos-opts">
+            <div class="form-group"><label>Paiement *</label>
+              <select id="o-payment"><option>Espèces</option><option>Mobile Money</option><option>Crédit</option></select>
+            </div>
+            <div class="form-group"><label>Date de retrait</label><input id="o-promise" type="date"></div>
+
+            <!-- Acompte (visible si Crédit) -->
+            <div id="acompte-section" class="hidden">
+              <div class="grid2">
+                <div class="form-group"><label>Acompte (FCFA)</label><input id="o-acompte" type="number" min="0" value="0"></div>
+                <div class="form-group"><label>Règlement</label>
+                  <select id="o-acompte-method"><option>Espèces</option><option>Mobile Money</option></select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Remise (caisse/gérant) -->
+            <div id="discount-section" class="hidden">
+              <div class="grid2">
+                <div class="form-group"><label>Remise (FCFA)</label><input id="o-discount" type="number" min="0" value="0"></div>
+                <div class="form-group"><label>Motif</label><input id="o-disc-reason" placeholder="Obligatoire"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pos-total"><span>Total à payer</span><b id="order-total">Total : 0 F</b></div>
+          <button class="btn btn-block btn-lg" onclick="submitOrder()" id="submit-order-btn">Valider la commande</button>
+        </aside>
       </div>
     </div>
 
@@ -173,12 +177,14 @@
     <div class="page" id="p-orders">
       <div class="card">
         <h2>Commandes</h2>
-        <div class="search-bar">
-          <input id="os-q" placeholder="Rechercher…" style="flex:1">
-          <select id="os-status"><option value="all">Tous statuts</option><option value="depose">Déposé</option><option value="traitement">Traitement</option><option value="pret">Prêt</option><option value="livre">Livré</option><option value="annule">Annulé</option></select>
-          <button class="btn btn-sm" onclick="loadOrders()">&#128269;</button>
+        <div class="list-tools">
+          <div class="search-field"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="os-q" type="search" placeholder="Code, client ou téléphone" aria-label="Rechercher une commande"></div>
+          <select id="os-status" class="hidden" aria-hidden="true" tabindex="-1"><option value="all">Toutes</option><option value="depose">Déposé</option><option value="traitement">Traitement</option><option value="pret">Prêt</option><option value="livre">Livré</option><option value="annule">Annulé</option></select>
+          <div class="chips" id="os-chips" role="tablist" aria-label="Filtrer par étape">
+            <button data-s="all" class="on">Toutes</button><button data-s="depose"><i style="--c:var(--st-depose)"></i>Déposées</button><button data-s="traitement"><i style="--c:var(--warning)"></i>En traitement</button><button data-s="pret"><i style="--c:var(--st-pret)"></i>Prêtes</button><button data-s="livre"><i style="--c:var(--ink-3)"></i>Livrées</button><button data-s="annule"><i style="--c:var(--danger)"></i>Annulées</button>
+          </div>
         </div>
-        <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Client</th><th>Total</th><th>Solde</th><th>Statut</th><th>Date</th><th></th></tr></thead><tbody id="orders-body"></tbody></table></div>
+        <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Client</th><th class="text-right">Total</th><th class="text-right">Solde</th><th>Étape</th><th>Déposée le</th><th></th></tr></thead><tbody id="orders-body"></tbody></table></div>
         <div class="pagination" id="orders-pag"></div>
       </div>
     </div>
@@ -195,11 +201,9 @@
         <div class="flex justify-between items-center mb-8">
           <h2>Clients</h2>
           <div style="display:flex;gap:8px;align-items:center">
-            <button class="btn btn-sm" id="btn-add-client" onclick="newClientModal()" style="display:none">+ Nouveau</button>
-            <input id="clients-search-input" placeholder="Rechercher..." style="width:200px" oninput="filterClientsTable()">
-            <label style="font-size:.85rem;display:flex;align-items:center;gap:4px;cursor:pointer">
-              <input type="checkbox" id="clients-due-only" onchange="filterClientsTable()"> Créances
-            </label>
+            <div class="search-field"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="clients-search-input" type="search" placeholder="Nom ou téléphone" aria-label="Rechercher un client" oninput="filterClientsTable()"></div>
+            <label class="switch-chip"><input type="checkbox" id="clients-due-only" onchange="filterClientsTable()"> Avec un reste à payer</label>
+            <button class="btn btn-sm" id="btn-add-client" onclick="newClientModal()" style="display:none">+ Nouveau client</button>
           </div>
         </div>
         <div style="overflow-x:auto"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Commandes</th><th class="text-right">CA</th><th class="text-right">Dû</th><th>Actions</th></tr></thead><tbody id="clients-body"></tbody></table></div>
@@ -217,7 +221,7 @@
     <!-- FACTURES (historique, réimpression) -->
     <div class="page" id="p-invoices">
       <div class="card">
-        <h2>&#129534; Factures</h2>
+        <h2>Factures</h2>
         <div class="search-bar">
           <input id="inv-q" placeholder="N° de facture, code, client ou téléphone" onkeydown="if(event.key==='Enter'){invoicesPage=1;loadInvoices()}">
           <input id="inv-from" type="date" aria-label="Du"> <span style="padding:8px">→</span> <input id="inv-to" type="date" aria-label="Au">
@@ -265,19 +269,20 @@
     <!-- DÉPENSES (P4.1) -->
     <div class="page" id="p-expenses">
       <div class="card">
-        <h2>Dépenses</h2>
-        <div class="grid3 mt-8">
+        <h2>Saisir une dépense</h2>
+        <div class="ex-form">
           <div class="form-group"><label>Catégorie</label><select id="ex-cat"></select></div>
           <div class="form-group"><label>Libellé</label><input id="ex-label" maxlength="200" placeholder="ex. 2 bidons de lessive"></div>
           <div class="form-group"><label>Montant (F)</label><input id="ex-amount" type="number" min="1" step="1" inputmode="numeric"></div>
           <div class="form-group"><label>Payé en</label><select id="ex-method"></select></div>
           <div class="form-group" id="ex-day-wrap"><label>Date</label><input id="ex-day" type="date"></div>
+          <button class="btn ex-save" onclick="saveExpense()">Enregistrer la dépense</button>
         </div>
-        <button class="btn" onclick="saveExpense()">Enregistrer la dépense</button>
       </div>
       <div class="card mt-16">
+        <div class="card-head"><h2>Historique</h2></div>
         <div class="search-bar" id="ex-filter">
-          <input id="ex-from" type="date"> <span style="padding:8px">→</span> <input id="ex-to" type="date">
+          <input id="ex-from" type="date"> <span class="range-sep">→</span> <input id="ex-to" type="date">
           <button class="btn btn-sm" onclick="loadExpenses()">Afficher</button>
         </div>
         <div id="expenses-list"></div>
@@ -289,10 +294,10 @@
       <div class="card">
         <h2>Rapports</h2>
         <div class="search-bar">
-          <input id="rp-from" type="date"> <span style="padding:8px">→</span> <input id="rp-to" type="date">
+          <input id="rp-from" type="date"> <span class="range-sep">→</span> <input id="rp-to" type="date">
           <button class="btn btn-sm" onclick="loadReports()">Générer</button>
-          <button class="btn btn-sm" onclick="exportReportCSV()" style="margin-left:8px">&#128229; CSV</button>
-          <button class="btn btn-sm" onclick="printReport()" style="margin-left:4px">&#128424; Imprimer</button>
+          <button class="btn-o btn-sm" onclick="exportReportCSV()" style="margin-left:auto"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>  CSV</button>
+          <button class="btn-o btn-sm" onclick="printReport()"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Imprimer</button>
         </div>
         <div id="report-content"></div>
       </div>
@@ -315,7 +320,7 @@
           <a href="#" onclick="nav('print');return false">page Impression</a>.</p>
 
         <div class="actions mt-16">
-          <a href="/api/backup" class="btn btn-o btn-sm" download>&#128190; Sauvegarde JSON</a>
+          <a href="/api/backup" class="btn btn-o btn-sm" download><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Sauvegarde JSON</a>
           <button class="btn" onclick="saveSettings()">Enregistrer</button>
         </div>
       </div>
@@ -325,9 +330,9 @@
     <div class="page" id="p-print">
       <div class="card" id="print-layout-card">
         <div class="flex justify-between items-center mb-8" style="flex-wrap:wrap;gap:8px">
-          <h2>&#128424;&#65039; Impression</h2>
+          <h2>Impression</h2>
           <div class="flex gap-8">
-            <button class="btn-o btn-sm" onclick="printLayoutPreview()">&#128424; Imprimer l'aperçu</button>
+            <button class="btn-o btn-sm" onclick="printLayoutPreview()"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Imprimer l'aperçu</button>
             <button class="btn btn-sm" onclick="savePrintLayout()">Enregistrer</button>
           </div>
         </div>
@@ -346,7 +351,7 @@
             <div class="form-group"><label>Logo</label>
               <div class="flex gap-8 items-center">
                 <input type="file" id="s-logo-file" accept="image/*" onchange="previewLogo(this)" style="max-width:220px">
-                <button class="btn-sm btn-d" onclick="removeLogo()" title="Supprimer le logo">&#10005;</button>
+                <button class="btn-sm btn-d" onclick="removeLogo()" title="Supprimer le logo" aria-label="Supprimer"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
               </div>
               <div id="s-logo-preview" style="margin-top:8px"></div>
             </div>
@@ -441,7 +446,7 @@
       <div class="card" style="margin-top:1rem">
         <div class="flex justify-between items-center mb-8">
           <h2>Permissions par rôle</h2>
-          <button class="btn btn-sm" onclick="savePermissions()">💾 Enregistrer</button>
+          <button class="btn btn-sm" onclick="savePermissions()">Enregistrer</button>
         </div>
         <p style="opacity:.7;font-size:.85rem;margin-bottom:1rem">Cochez ou décochez pour personnaliser les accès de chaque rôle. Le gérant conserve toujours tous les droits.</p>
         <div style="overflow-x:auto" id="perms-table-wrap"></div>

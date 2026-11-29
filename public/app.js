@@ -219,6 +219,8 @@ let PAGES = [{
     perm: "activity.view"
 }];
 
+function syncOrderChips() { const v = $("os-status").value; document.querySelectorAll("#os-chips button").forEach(b => b.classList.toggle("on", b.dataset.s === v)); }
+const frDay = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : esc(d || ""); };
 const ROLE_LABELS = { gerant: "Gérant", superviseur: "Superviseur", caissier: "Caissier" };
 const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase();
 
@@ -239,6 +241,16 @@ const ICONS = {
     "history": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
     "invoice": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
     "printer": '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/>',
+    "minus": '<path d="M5 12h14"/>',
+    "x": '<path d="M6 6l12 12M18 6 6 18"/>',
+    "search": '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    "pencil": '<path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/>',
+    "trash": '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/>',
+    "download": '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+    "message": '<path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/>',
+    "copy": '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+    "refresh": '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+    "ban": '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
     "receipt": '<path d="M5 2v20l2.5-1.5L10 22l2-1.5 2 1.5 2.5-1.5L19 22V2l-2.5 1.5L14 2l-2 1.5L10 2 7.5 3.5z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
     "cash": '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8V6a5 5 0 0 1 10 0v2M12 12v4"/>',
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -288,6 +300,9 @@ function nav(e) {
     $("page-title").textContent = meta ? meta.label : (e === "order-detail" ? "Détail de la commande" : "");
     $("page-sub").textContent = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
     $("cta-new").style.visibility = e === "neworder" ? "hidden" : "";
+    // Le titre de la page est déjà dans la barre du haut : on masque le doublon de la première carte.
+    const pg = $("p-" + e), h2 = pg && pg.querySelector(".card h2");
+    if (h2 && meta && h2.textContent.trim().startsWith(meta.label)) h2.classList.add("dup-title");
     $$("#tabbar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === e));
     t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices()
 }
@@ -501,7 +516,8 @@ function renderCatalogGrid() {
     let html = '';
     for (const [cat, items] of Object.entries(cats)) {
       html += `<div class="cat-group"><div class="cat-title">${esc(cat)}</div>
-        <div class="cat-tiles">${items.map(t => `<button class="cat-tile" onclick="addToCart(${t.id})">
+        <div class="cat-tiles">${items.map(t => `<button class="cat-tile" data-id="${t.id}" onclick="addToCart(${t.id})">
+          <span class="cq" aria-hidden="true"></span>
           <span class="ci">${esc(t.icon)}</span>
           <span class="cn">${esc(t.name)}</span>
           <span class="cp">${fmt(t.price)}</span>
@@ -525,7 +541,26 @@ function renderCart() {
     try {
         sessionStorage.setItem("pp_cart", JSON.stringify(CART))
     } catch (t) {}
-    CART.length ? ($("cart-section").classList.remove("hidden"), $("cart-body").innerHTML = CART.map((t, e) => `<tr>\n    <td>${esc(t.icon)} ${esc(t.name)}</td>\n    <td style="width:100px"><div class="flex items-center gap-8">\n      <button class="btn-o btn-sm" onclick="cartQty(${e},-1)" style="padding:4px 10px">−</button>\n      <span>${t.qty}</span>\n      <button class="btn-o btn-sm" onclick="cartQty(${e},1)" style="padding:4px 10px">+</button>\n    </div></td>\n    <td class="text-right">${fmt(t.price*t.qty)}</td>\n    <td><button class="btn-sm" style="background:none;color:var(--err)" onclick="cartRemove(${e})">✕</button></td>\n  </tr>`).join("")) : $("cart-section").classList.add("hidden"), updateTotal()
+    const n = CART.reduce((a, t) => a + t.qty, 0);
+    $("cart-section").classList.toggle("hidden", !CART.length);
+    $("cart-empty") && $("cart-empty").classList.toggle("hidden", !!CART.length);
+    $("cart-count") && ($("cart-count").textContent = n ? n + (n > 1 ? " articles" : " article") : "");
+    $("cart-body").innerHTML = CART.map((t, e) => `<tr>
+    <td class="cart-n"><span class="ci">${esc(t.icon)}</span><span><b>${esc(t.name)}</b><small>${fmt(t.price)} l'unité</small></span></td>
+    <td class="cart-q"><div class="stepper">
+      <button onclick="cartQty(${e},-1)" aria-label="Retirer un">${icon("minus")}</button>
+      <span>${t.qty}</span>
+      <button onclick="cartQty(${e},1)" aria-label="Ajouter un">${icon("plus")}</button>
+    </div></td>
+    <td class="text-right cart-p">${fmt(t.price*t.qty)}</td>
+    <td class="cart-x"><button onclick="cartRemove(${e})" aria-label="Supprimer la ligne">${icon("x")}</button></td>
+  </tr>`).join("");
+    document.querySelectorAll("#catalog-grid .cat-tile").forEach(b => {
+        const it = CART.find(t => t.id === +b.dataset.id);
+        b.classList.toggle("in", !!it);
+        b.querySelector(".cq").textContent = it ? it.qty : "";
+    });
+    updateTotal()
 }
 
 function cartQty(t, e) {
@@ -544,7 +579,7 @@ function getSubtotal() {
 function updateTotal() {
     var t = getSubtotal(),
         e = parseInt($("o-discount")?.value) || 0;
-    $("order-total").textContent = "Total : " + fmt(Math.max(0, t - e))
+    $("order-total").textContent = fmt(Math.max(0, t - e))
 }
 
 function setOrderType(a) {
@@ -605,7 +640,7 @@ async function submitOrder() {
     } catch (t) {
         toast(t.message, "err")
     }
-    t.disabled = !1, t.textContent = "✅ Valider la commande"
+    t.disabled = !1, t.textContent = "Valider la commande"
 }
 
 
@@ -623,7 +658,7 @@ function showReceipt(t, e, opts) {
         const intro = t.portal_url ? "Suivez toutes vos commandes dans votre espace client :" : "Suivez l'avancement ici :";
         const keep = t.portal_url && t.portal_link_new ? "\nGardez ce lien : il reste valable pour vos prochains dépôts.\n" : "";
         const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\n${intro}\n${link}\n${keep}\nMerci pour votre confiance !`);
-        wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff">💬 Envoyer sur WhatsApp</a>`;
+        wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> Envoyer sur WhatsApp</a>`;
     }
     const L = PRINT.layoutOf(S);
     PRINT.openDialog({
@@ -646,11 +681,12 @@ function printReceipt() {
 /* ══════ SECTION 9 : COMMANDES — LISTE & DÉTAIL ══════════════════ */
 
 async function loadOrders() {
+    syncOrderChips();
     var t = $("os-status").value,
         e = $("os-q").value;
     try {
         var a = await api(`/api/orders?status=${t}&q=${encodeURIComponent(e)}&page=` + ordersPage);
-        $("orders-body").innerHTML = a.orders.map(t => `<tr style="cursor:pointer" onclick="showOrder(${t.id})">\n      <td><strong>${esc(t.code)}</strong></td>\n      <td class="truncate">${esc(t.client_name)}</td>\n      <td class="text-right">${fmt(t.total)}</td>\n      <td class="text-right" style="color:${0<t.balance?"var(--err)":"var(--ok)"}">${0<t.balance?fmt(t.balance):"Soldé"}</td>\n      <td><span class="badge badge-${t.status}">${statusLabel(t.status)}</span></td>\n      <td style="white-space:nowrap">${t.day}</td>\n      <td><button class="btn-o btn-sm">Voir</button></td>\n    </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune commande</td></tr>', $("orders-pag").innerHTML = "", 1 < a.pages && (1 < ordersPage && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage--;loadOrders()">← Préc</button>'), $("orders-pag").innerHTML += `<span style="padding:8px">${ordersPage}/${a.pages}</span>`, ordersPage < a.pages) && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage++;loadOrders()">Suiv →</button>')
+        $("orders-body").innerHTML = a.orders.map(t => `<tr style="cursor:pointer" onclick="showOrder(${t.id})">\n      <td><strong>${esc(t.code)}</strong></td>\n      <td class="truncate">${esc(t.client_name)}</td>\n      <td class="text-right">${fmt(t.total)}</td>\n      <td class="text-right" style="color:${0<t.balance?"var(--err)":"var(--ok)"}">${0<t.balance?fmt(t.balance):"Soldé"}</td>\n      <td><span class="badge badge-${t.status}">${statusLabel(t.status)}</span></td>\n      <td style="white-space:nowrap">${frDay(t.day)}</td>\n      <td><button class="btn-o btn-sm">Voir</button></td>\n    </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune commande</td></tr>', $("orders-pag").innerHTML = "", 1 < a.pages && (1 < ordersPage && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage--;loadOrders()">← Préc</button>'), $("orders-pag").innerHTML += `<span style="padding:8px">${ordersPage}/${a.pages}</span>`, ordersPage < a.pages) && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage++;loadOrders()">Suiv →</button>')
     } catch (t) {
         toast(t.message, "err")
     }
@@ -678,21 +714,32 @@ async function showOrder(t) {
             } [a.status] || [],
             l = ["depose", "traitement", "pret"].includes(a.status),
             d = 0 < a.balance && "annule" !== a.status;
-        let s = `<div class="card">\n      <div class="flex justify-between items-center" style="flex-wrap:wrap;gap:8px">\n        <h2>${esc(a.code)} <span class="badge badge-${a.status}">${statusLabel(a.status)}</span></h2>\n        <button class="btn-o btn-sm" onclick="nav('orders')">← Retour</button>\n      </div>\n      <div class="grid2 mt-8">\n        <div><strong>Client :</strong> ${esc(a.client_name)}${a.phone?" — "+esc(a.phone):""}</div>\n        <div><strong>Date :</strong> ${new Date(a.created_at).toLocaleString("fr-FR")}</div>\n        <div><strong>Retrait prévu :</strong> ${esc(a.promise_date||"—")}</div>\n        <div><strong>Paiement :</strong> ${esc(a.payment_mode)}</div>\n      </div>\n      <hr style="margin:16px 0;border:none;border-top:1px solid var(--brd)">`;
+        let s = `<div class="card od">
+      <div class="od-top">
+        <button class="btn-o btn-sm" onclick="nav('orders')">← Retour</button>
+        <h2>${esc(a.code)} <span class="badge badge-${a.status}">${statusLabel(a.status)}</span></h2>
+      </div>
+      ${a.status === "annule" ? "" : `<ol class="od-steps">${["depose","traitement","pret","livre"].map((k, i, arr) => { const cur = arr.indexOf(a.status); return `<li class="${i < cur ? "done" : i === cur ? "cur" : ""}"><i></i><span>${statusLabel(k)}</span></li>`; }).join("")}</ol>`}
+      <div class="od-facts">
+        <div><span>Client</span><b>${esc(a.client_name)}</b>${a.phone ? `<small>${esc(a.phone)}</small>` : ""}</div>
+        <div><span>Déposée le</span><b>${new Date(a.created_at).toLocaleDateString("fr-FR")}</b><small>${new Date(a.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</small></div>
+        <div><span>Retrait prévu</span><b>${a.promise_date ? frDay(a.promise_date) : "—"}</b></div>
+        <div><span>Paiement</span><b>${esc(a.payment_mode)}</b></div>
+      </div>`;
         "article" === a.type && n.length ? (s += '<table><thead><tr><th>Article</th><th>Qté</th><th class="text-right">Prix</th></tr></thead><tbody>', n.forEach(t => {
             s += `<tr><td>${esc(t.icon||"")} ${esc(t.name)}</td><td>${t.qty}</td><td class="text-right">${fmt(t.price*t.qty)}</td></tr>`
-        }), s += "</tbody></table>") : "kilo" === a.type && (s += `<p>${a.weight} kg × ${fmt(a.price_kg)}/kg${a.kilo_items?" — "+esc(a.kilo_items):""}</p>`), s += '<div class="mt-8"><strong>Sous-total :</strong> ' + fmt(a.subtotal), a.discount && (s += " | <strong>Remise :</strong> -" + fmt(a.discount) + (a.discount_reason ? " (" + esc(a.discount_reason) + ")" : "")), s = (s += ` | <strong>Total :</strong> ${fmt(a.total)}</div>`) + `<div class="mt-8"><strong>Payé :</strong> ${fmt(a.paid_total)} | <strong style="color:${0<a.balance?"var(--err)":"var(--ok)"}">Solde : ${0<a.balance?fmt(a.balance):"Soldé"}</strong></div>`, a.payments && a.payments.length && (s += `<details class="mt-8"><summary style="cursor:pointer;font-weight:600">💰 Paiements (${a.payments.length})</summary><table><thead><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Par</th></tr></thead><tbody>`, a.payments.forEach(t => {
+        }), s += "</tbody></table>") : "kilo" === a.type && (s += `<p>${a.weight} kg × ${fmt(a.price_kg)}/kg${a.kilo_items?" — "+esc(a.kilo_items):""}</p>`), s += '<div class="od-sum"><div><span>Sous-total</span><b>' + fmt(a.subtotal) + '</b></div>', a.discount && (s += '<div><span>Remise' + (a.discount_reason ? " (" + esc(a.discount_reason) + ")" : "") + '</span><b>−' + fmt(a.discount) + '</b></div>'), s += `<div class="tot"><span>Total</span><b>${fmt(a.total)}</b></div><div><span>Payé</span><b>${fmt(a.paid_total)}</b></div><div class="${0<a.balance?"due":"ok"}"><span>Reste à payer</span><b>${0<a.balance?fmt(a.balance):"Soldé"}</b></div></div>`, a.payments && a.payments.length && (s += `<details class="mt-8"><summary>Paiements (${a.payments.length})</summary><table><thead><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Par</th></tr></thead><tbody>`, a.payments.forEach(t => {
             s += `<tr><td>${new Date(t.created_at).toLocaleString("fr-FR")}</td><td>${fmt(t.amount)}</td><td>${esc(t.method)}</td><td>${esc(t.created_by)}</td></tr>`
-        }), s += "</tbody></table></details>"), a.status_history && a.status_history.length && (s += `<details class="mt-8"><summary style="cursor:pointer;font-weight:600">📜 Historique statuts (${a.status_history.length})</summary><table><thead><tr><th>Date</th><th>Transition</th><th>Par</th><th>Note</th></tr></thead><tbody>`, a.status_history.forEach(t => {
+        }), s += "</tbody></table></details>"), a.status_history && a.status_history.length && (s += `<details class="mt-8"><summary>Historique des étapes (${a.status_history.length})</summary><table><thead><tr><th>Date</th><th>Transition</th><th>Par</th><th>Note</th></tr></thead><tbody>`, a.status_history.forEach(t => {
             s += `<tr><td>${new Date(t.changed_at).toLocaleString("fr-FR")}</td><td>${t.old_status?statusLabel(t.old_status)+" → ":""}${statusLabel(t.new_status)}</td><td>${esc(t.changed_by)}</td><td>${esc(t.note||"")}</td></tr>`
-        }), s += "</tbody></table></details>"), s += '<div class="flex gap-8 mt-16" style="flex-wrap:wrap">', d && (s += `<button class="btn btn-ok btn-sm" onclick="showPayModal(${a.id},${a.balance})">💵 Encaisser</button>`), r.forEach(t => {
+        }), s += "</tbody></table></details>"), s += '<div class="od-actions">', d && (s += `<button class="btn btn-ok btn-sm" onclick="showPayModal(${a.id},${a.balance})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button>`), r.forEach(t => {
             var e = {
                 traitement: "▶ Traitement",
                 pret: "✅ Prêt",
                 livre: "📦 Livrer"
             } [t] || t;
             s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
-        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn btn-sm" style="background:var(--pri)" onclick="showEditOrderModal(${a.id})">✏️ Éditer</button>`), l && (s += `<button class="btn-d btn-sm" onclick="changeStatus(${a.id},'annule')">❌ Annuler</button>`), "annule" !== a.status && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')">🖨️ Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')">🖨️ Facture</button>`), a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff">💬 WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')">📋 Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
+        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), "annule" !== a.status && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
     }
@@ -714,7 +761,7 @@ async function changeStatus(t, e) {
 }
 
 function showPayModal(t, e) {
-    showModal(`<h3>💵 Encaisser un paiement</h3>\n    <div class="form-group"><label>Montant (max ${fmt(e)})</label><input id="pay-amt" type="number" min="1" max="${e}" value="${e}"></div>\n    <div class="form-group"><label>Mode</label><select id="pay-met"><option>Espèces</option><option>Mobile Money</option></select></div>\n    <div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>\n    <button class="btn btn-ok" onclick="doPay(${t})">Valider</button></div>`)
+    showModal(`<h3>Encaisser un paiement</h3>\n    <div class="form-group"><label>Montant (max ${fmt(e)})</label><input id="pay-amt" type="number" min="1" max="${e}" value="${e}"></div>\n    <div class="form-group"><label>Mode</label><select id="pay-met"><option>Espèces</option><option>Mobile Money</option></select></div>\n    <div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>\n    <button class="btn btn-ok" onclick="doPay(${t})">Valider</button></div>`)
 }
 
 async function doPay(t) {
@@ -748,7 +795,7 @@ async function showEditOrderModal(orderId) {
         if (o.status !== "depose") return toast("Seules les commandes au statut déposé peuvent être modifiées", "err");
 
         EDIT_ORDER_TYPE = o.type;
-        let html = `<h3>✏️ Modifier la commande ${esc(o.code)}</h3>`;
+        let html = `<h3>Modifier la commande ${esc(o.code)}</h3>`;
         html += `<p style="margin-bottom:12px"><strong>Client :</strong> ${esc(o.client_name)} | <strong>Type :</strong> ${o.type === "article" ? "Par article" : "Au kilo"}</p>`;
 
         if (o.type === "article") {
@@ -783,7 +830,7 @@ async function showEditOrderModal(orderId) {
 
         html += `<div id="edit-total-display" style="font-size:18px;font-weight:700;margin:12px 0"></div>`;
         html += `<div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>`;
-        html += `<button class="btn btn-ok" id="edit-submit-btn" onclick="submitEditOrder(${orderId})">💾 Enregistrer</button></div>`;
+        html += `<button class="btn btn-ok" id="edit-submit-btn" onclick="submitEditOrder(${orderId})">Enregistrer</button></div>`;
 
         showModal(html);
 
@@ -814,7 +861,7 @@ function renderEditCart() {
         h += `<span style="min-width:24px;text-align:center">${it.qty}</span>`;
         h += `<button class="btn-o btn-sm" onclick="editCartQty(${i},1)">+</button></td>`;
         h += `<td class="text-right">${fmt(it.price * it.qty)}</td>`;
-        h += `<td><button class="btn-d btn-sm" onclick="editCartRemove(${i})">🗑</button></td></tr>`;
+        h += `<td><button class="btn-d btn-sm" onclick="editCartRemove(${i})" aria-label="Supprimer"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg></button></td></tr>`;
     });
     h += '</tbody></table>';
     el.innerHTML = h;
@@ -939,7 +986,7 @@ function newClientModal() {
         '<div class="form-group"><label>Email</label><input id="nc-email" class="w100" placeholder="Email"></div>' +
         '<div class="form-group"><label>Adresse</label><input id="nc-address" class="w100" placeholder="Adresse"></div>' +
         '<div class="form-group"><label>Notes</label><textarea id="nc-notes" class="w100" rows="3" placeholder="Notes"></textarea></div>',
-        '<button class="btn" onclick="createClient()">💾 Enregistrer</button>'
+        '<button class="btn" onclick="createClient()">Enregistrer</button>'
     );
 }
 
@@ -972,12 +1019,12 @@ function renderClientsTable() {
     });
     $("clients-body").innerHTML = filtered.map(function(t, idx) {
         return '<tr style="cursor:pointer" onclick="showClientDetail(' + t.id + ')">' +
-            '<td>' + esc(t.name) + '</td>' +
+            '<td><div class="cl-cell"><span class="avatar">' + esc(initials(t.name)) + '</span><b>' + esc(t.name) + '</b></div></td>' +
             '<td>' + esc(t.phone || "—") + '</td>' +
             '<td>' + t.n + '</td>' +
             '<td class="text-right">' + fmt(t.ca) + '</td>' +
-            '<td class="text-right" style="color:' + (t.due > 0 ? "var(--err)" : "var(--ok)") + '">' + (t.due > 0 ? fmt(t.due) : "—") + '</td>' +
-            (hasPerm('clients.edit') ? '<td><button class="btn-o btn-sm" onclick="event.stopPropagation();editClientModal(' + t.id + ')">✏️</button></td>' : '<td></td>') +
+            '<td class="text-right">' + (t.due > 0 ? '<span class="due">' + fmt(t.due) + '</span>' : '<span class="muted">—</span>') + '</td>' +
+            (hasPerm('clients.edit') ? '<td><button class="btn-o btn-sm" onclick="event.stopPropagation();editClientModal(' + t.id + ')" aria-label="Modifier"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg></button></td>' : '<td></td>') +
             '</tr>';
     }).join("") || '<tr><td colspan="6" class="text-center">Aucun client</td></tr>';
 }
@@ -994,41 +1041,39 @@ async function showClientDetail(id) {
         var c = await api("/api/clients/" + id);
         $("clients-list-card").style.display = "none";
         $("client-detail-card").style.display = "";
-        $("client-detail-title").textContent = "📋 " + c.name;
+        $("client-detail-title").textContent = c.name;
 
-        var statsHtml = '<div class="stat-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px">' +
-            '<div class="stat-card"><div class="stat-val">' + c.total_orders + '</div><div class="stat-label">Commandes</div></div>' +
-            '<div class="stat-card"><div class="stat-val">' + fmt(c.ca) + '</div><div class="stat-label">CA total</div></div>' +
-            '<div class="stat-card"><div class="stat-val" style="color:' + (c.due > 0 ? "var(--err)" : "var(--ok)") + '">' + fmt(c.due) + '</div><div class="stat-label">Créances</div></div>' +
+        var statsHtml = '<div class="cl-head">' +
+            '<div class="avatar cl-av">' + esc(initials(c.name)) + '</div>' +
+            '<div class="cl-id"><div class="cl-name">' + esc(c.name) + '</div><div class="cl-meta">' +
+            [c.phone, c.email, c.address].filter(Boolean).map(esc).join(' · ') + '</div>' +
+            (c.notes ? '<div class="cl-notes">' + esc(c.notes) + '</div>' : '') + '</div>' +
+            '<div class="cl-actions">' +
+            (hasPerm('clients.edit') ? '<button class="btn btn-sm" onclick="editClientModal(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Modifier</button>' : '') +
+            '<button class="btn-o btn-sm" onclick="showRecapDialog(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Récapitulatif</button></div>' +
+            '</div></div>' +
+            '<div class="rp-kpis cl-kpis">' +
+            '<div class="stat-card"><div class="lbl">Commandes</div><div class="val">' + c.total_orders + '</div></div>' +
+            '<div class="stat-card"><div class="lbl">Chiffre d\'affaires</div><div class="val">' + fmt(c.ca) + '</div></div>' +
+            '<div class="stat-card ' + (c.due > 0 ? 'neg' : 'pos') + '"><div class="lbl">Reste à payer</div><div class="val">' + (c.due > 0 ? fmt(c.due) : 'Rien') + '</div></div>' +
             '</div>';
 
-        var infoHtml = '<div class="card" style="margin-bottom:16px;padding:12px">' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:.9rem">' +
-            '<div><strong>Téléphone :</strong> ' + esc(c.phone || "—") + '</div>' +
-            '<div><strong>Email :</strong> ' + esc(c.email || "—") + '</div>' +
-            '<div><strong>Adresse :</strong> ' + esc(c.address || "—") + '</div>' +
-            '<div><strong>Notes :</strong> ' + esc(c.notes || "—") + '</div>' +
-            '</div>' +
-            '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
-            (hasPerm('clients.edit') ? '<button class="btn btn-sm" onclick="editClientModal(' + c.id + ')">✏️ Modifier</button>' : '') +
-            '<button class="btn-o btn-sm" onclick="showRecapDialog(' + c.id + ')">🖨️ Récapitulatif</button></div>' +
-            (c.phone ? portalLinkButtons(c.id) : '') +
-            '</div>';
+        var infoHtml = (c.phone ? '<div class="cl-portal">' + portalLinkButtons(c.id) + '</div>' : '');
 
-        var ordersHtml = '<h3 style="margin:16px 0 8px">Historique des commandes</h3>';
+        var ordersHtml = '<h3 class="mt-16">Historique des commandes</h3>';
         if (c.orders && c.orders.length > 0) {
             ordersHtml += '<div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Date</th><th>Type</th><th>Statut</th><th class="text-right">Total</th><th class="text-right">Payé</th><th class="text-right">Solde</th></tr></thead><tbody>';
             ordersHtml += c.orders.map(function(o) {
-                var statusClass = o.status === 'livre' ? 'badge-ok' : o.status === 'annule' ? 'badge-err' : o.status === 'pret' ? 'badge-warn' : 'badge-info';
-                var statusLabel = o.status === 'depose' ? 'Déposé' : o.status === 'traitement' ? 'Traitement' : o.status === 'pret' ? 'Prêt' : o.status === 'livre' ? 'Livré' : 'Annulé';
+                var statusClass = 'badge-' + o.status;
+                var stLabel = statusLabel(o.status);
                 return '<tr style="cursor:pointer" onclick="showOrder(' + o.id + ')">' +
-                    '<td>' + esc(o.code) + '</td>' +
-                    '<td>' + esc(o.day) + '</td>' +
-                    '<td>' + esc(o.type) + '</td>' +
-                    '<td><span class="badge ' + statusClass + '">' + statusLabel + '</span></td>' +
+                    '<td><b>' + esc(o.code) + '</b></td>' +
+                    '<td>' + frDay(o.day) + '</td>' +
+                    '<td>' + (o.type === 'kilo' ? 'Au kilo' : 'Par article') + '</td>' +
+                    '<td><span class="badge ' + statusClass + '">' + stLabel + '</span></td>' +
                     '<td class="text-right">' + fmt(o.total) + '</td>' +
                     '<td class="text-right">' + fmt(o.paid) + '</td>' +
-                    '<td class="text-right" style="color:' + (o.balance > 0 ? "var(--err)" : "var(--ok)") + '">' + (o.balance > 0 ? fmt(o.balance) : "—") + '</td>' +
+                    '<td class="text-right" style="color:' + (o.balance > 0 ? "var(--danger);font-weight:700" : "var(--ink-3)") + '">' + (o.balance > 0 ? fmt(o.balance) : "Soldé") + '</td>' +
                     '</tr>';
             }).join("");
             ordersHtml += '</tbody></table></div>';
@@ -1097,7 +1142,7 @@ async function loadCreances() {
                 '<td class="text-right">' + fmt(c.total) + '</td>' +
                 '<td class="text-right">' + fmt(c.paid) + '</td>' +
                 '<td class="text-right" style="color:var(--warn);font-weight:600">' + fmt(c.due) + '</td>' +
-                '<td><button class="btn btn-sm" onclick="quickPayment(' + c.id + ',' + c.due + ',\'' + esc(c.name).replace(/'/g, "\\'") + '\')">💳 Encaisser</button></td>' +
+                '<td><button class="btn btn-sm" onclick="quickPayment(' + c.id + ',' + c.due + ',\'' + esc(c.name).replace(/'/g, "\\'") + '\')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button></td>' +
                 '</tr>';
         }).join("");
     } catch(t) {
@@ -1146,9 +1191,9 @@ async function loadCatalogAdmin() {
       <td style="font-size:1.3rem">${esc(t.icon)}</td><td>${esc(t.name)}</td>
       <td>${esc(t.category||'Divers')}</td><td class="text-right">${fmt(t.price)}</td>
       <td class="text-right">${fmt(t.price_express||0)}</td>
-      <td><button class="btn-o btn-sm" onclick="editCatalogItem(${t.id})">&#9999;&#65039;</button>
-      <button class="btn-o btn-sm" onclick="showPriceHistory(${t.id})" title="Historique prix">&#128200;</button>
-      <button class="btn-sm" style="background:none;color:var(--err)" onclick="deleteCatalogItem(${t.id})">&#128465;&#65039;</button></td>
+      <td><button class="btn-o btn-sm" onclick="editCatalogItem(${t.id})" aria-label="Modifier"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg></button>
+      <button class="btn-o btn-sm" onclick="showPriceHistory(${t.id})" title="Historique prix" aria-label="Historique des prix"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8M15 7h6v6"/></svg></button>
+      <button class="btn-sm" style="background:none;color:var(--err)" onclick="deleteCatalogItem(${t.id})" aria-label="Supprimer"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg></button></td>
     </tr>`).join("")
     } catch (t) {
         toast(t.message, "err")
@@ -1221,7 +1266,7 @@ async function showPriceHistory(id) {
     var name = item ? esc(item.name) : 'Article #' + id;
     try {
         var rows = await api("/api/catalog/" + id + "/price-history");
-        var html = '<h3>📊 Historique des prix — ' + name + '</h3>';
+        var html = '<h3>Historique des prix — ' + name + '</h3>';
         if (!rows.length) {
             html += '<p style="text-align:center;opacity:.75;padding:20px 0">Aucun changement de prix enregistré</p>';
         } else {
@@ -1324,7 +1369,7 @@ async function removeLogo() {
 async function loadUsers() {
     try {
         USERS_LIST = await api("/api/users");
-        $("users-body").innerHTML = USERS_LIST.map((t,i) => `<tr>\n      <td>${esc(t.username)}</td><td>${esc(t.name)}</td>\n      <td><span class="badge" style="background:var(--pri-l);color:var(--pri)">${esc(t.role)}</span></td>\n      <td>${t.active?"✅":"❌"}</td>\n      <td><button class="btn-o btn-sm" onclick="editUser(${i})"> ✏️</button></td>\n    </tr>`).join("")
+        $("users-body").innerHTML = USERS_LIST.map((t,i) => `<tr>\n      <td>${esc(t.username)}</td><td>${esc(t.name)}</td>\n      <td><span class="badge" style="background:var(--pri-l);color:var(--pri)">${esc(ROLE_LABELS[t.role] || t.role)}</span></td>\n      <td>${t.active?'<span class="badge badge-pret">Actif</span>':'<span class="badge badge-annule">Désactivé</span>'}</td>\n      <td><button class="btn-o btn-sm" onclick="editUser(${i})" aria-label="Modifier"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg></button></td>\n    </tr>`).join("")
     } catch (t) {
         toast(t.message, "err")
     }
@@ -1399,7 +1444,7 @@ function renderPermissionsTable() {
     const mod = k.split('.')[0];
     if (mod !== lastMod) {
       lastMod = mod;
-      h += '<tr><td colspan="' + (roles.length + 2) + '" style="font-weight:700;padding-top:12px;border-bottom:1px solid rgba(255,255,255,.1)">' + esc(mod.charAt(0).toUpperCase() + mod.slice(1)) + '</td></tr>';
+      h += '<tr><td colspan="' + (roles.length + 2) + '" style="font-weight:700;padding-top:16px;color:var(--ink)">' + esc(({orders:'Commandes',payments:'Encaissements',clients:'Clients',creances:'Créances',catalog:'Catalogue',subscriptions:'Abonnements',reports:'Rapports',settings:'Paramètres',users:'Utilisateurs',activity:'Journal',expenses:'Dépenses',cash:'Caisse',invoices:'Factures'})[mod] || mod.charAt(0).toUpperCase() + mod.slice(1)) + '</td></tr>';
     }
     h += '<tr><td style="padding-left:1.5rem">' + esc(PERM_LABELS[k] || k) + '</td>';
     roles.forEach(r => {
@@ -1528,14 +1573,30 @@ async function loadReports() {
     try {
         var t = await api(`/api/reports?from=${$("rp-from").value}&to=` + $("rp-to").value);
         lastReport = t;
-        let a = `<div class="grid3 mt-16">\n      <div class="stat-card"><div class="val">${fmt(t.ca)}</div><div class="lbl">CA total</div></div>\n      <div class="stat-card"><div class="val">${t.n}</div><div class="lbl">Commandes</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.avg)}</div><div class="lbl">Panier moyen</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.encaissements)}</div><div class="lbl">Encaissements</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.discounts)}</div><div class="lbl">Remises</div></div>\n      <div class="stat-card"><div class="val">${t.cancelled?.n||0}</div><div class="lbl">Annulées (${fmt(t.cancelled?.v||0)})</div></div>\n      ${t.expenses==null?"":`<div class="stat-card"><div class="val">${fmt(t.expenses)}</div><div class="lbl">Dépenses</div></div>`}\n    </div>`;
-        t.kg && (a += `<p class="mt-8">Kilo : ${t.kg} kg — ${fmt(t.caKilo)}</p>`), a += '<h3 class="mt-16">Par mode de paiement</h3><div class="grid3">', Object.entries(t.byPay || {}).forEach(([t, e]) => {
-            a += `<div class="stat-card"><div class="val">${fmt(e)}</div><div class="lbl">${esc(t)}</div></div>`
-        }), a += "</div>", t.top && t.top.length && (a += '<h3 class="mt-16">Top articles</h3><table><thead><tr><th>Article</th><th>Qté</th><th class="text-right">CA</th></tr></thead><tbody>', t.top.forEach(t => {
-            a += `<tr><td>${esc(t.name)}</td><td>${t.qty}</td><td class="text-right">${fmt(t.ca)}</td></tr>`
-        }), a += "</tbody></table>"), t.credits && t.credits.length && (a += `<h3 class="mt-16" style="color:var(--err)">⚠️ Créances en cours (${t.credits.length})</h3>\n        <table><thead><tr><th>Code</th><th>Client</th><th>Total</th><th>Payé</th><th>Dû</th></tr></thead><tbody>`, t.credits.forEach(t => {
-            a += `<tr style="cursor:pointer" onclick="showOrder(${t.id})"><td>${esc(t.code)}</td><td>${esc(t.client_name)}</td><td class="text-right">${fmt(t.total)}</td><td class="text-right">${fmt(t.paid_total)}</td><td class="text-right" style="color:var(--err)">${fmt(t.balance)}</td></tr>`
-        }), a += "</tbody></table>"), $("report-content").innerHTML = a
+        const st = (v, l, sub, cls = "") => `<div class="stat-card ${cls}"><div class="lbl">${l}</div><div class="val">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+        const hasExp = t.expenses != null, net = (t.encaissements || 0) - (t.expenses || 0);
+        let a = `<div class="rp-kpis">
+          ${st(fmt(t.ca), "Chiffre d'affaires", `${t.n} commande${t.n > 1 ? "s" : ""} · panier moyen ${fmt(t.avg)}`, "hero")}
+          ${st(fmt(t.encaissements), "Encaissé", "argent réellement reçu")}
+          ${hasExp ? st(fmt(t.expenses), "Dépenses", "sorties de caisse") : ""}
+          ${hasExp ? st(fmt(net), "Encaissé − dépenses", net >= 0 ? "solde positif" : "solde négatif", net >= 0 ? "pos" : "neg") : ""}
+        </div>
+        <div class="rp-minor">
+          <span>Remises <b>${fmt(t.discounts)}</b></span>
+          <span>Annulées <b>${t.cancelled?.n || 0}</b> (${fmt(t.cancelled?.v || 0)})</span>
+          ${t.kg ? `<span>Au kilo <b>${t.kg} kg</b> · ${fmt(t.caKilo)}</span>` : ""}
+        </div>`;
+        const pay = Object.entries(t.byPay || {}), payTot = pay.reduce((s, [, v]) => s + v, 0) || 1;
+        const PC = { "Espèces": "var(--success)", "Mobile Money": "var(--warning)", "Crédit": "var(--danger)" };
+        a += `<div class="rp-grid"><section class="rp-box"><h3>Par mode de paiement</h3><div class="split">${pay.map(([k, v]) =>
+          `<div class="split-row" style="--c:${PC[k] || "var(--accent)"}"><div class="lbl"><span>${esc(k)}</span><b>${fmt(v)}</b></div><div class="split-track"><i style="width:${Math.round(v / payTot * 100)}%"></i></div></div>`).join("") || '<div class="empty">Aucune vente</div>'}</div></section>`;
+        const topMax = Math.max(1, ...(t.top || []).map(x => x.ca));
+        a += `<section class="rp-box"><h3>Articles les plus demandés</h3>${(t.top || []).length ? `<table class="rp-top"><thead><tr><th>Article</th><th class="text-right">Qté</th><th class="text-right">CA</th></tr></thead><tbody>${t.top.map(x =>
+          `<tr><td><div class="rp-bar" style="--w:${Math.round(x.ca / topMax * 100)}%">${esc(x.name)}</div></td><td class="text-right">${x.qty}</td><td class="text-right">${fmt(x.ca)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">Aucun article</div>'}</section></div>`;
+        t.credits && t.credits.length && (a += `<section class="rp-box mt-16"><h3>Créances en cours <span class="badge badge-annule">${t.credits.length}</span></h3>
+        <table><thead><tr><th>Code</th><th>Client</th><th class="text-right">Total</th><th class="text-right">Payé</th><th class="text-right">Dû</th></tr></thead><tbody>`, t.credits.forEach(t => {
+            a += `<tr style="cursor:pointer" onclick="showOrder(${t.id})"><td><b>${esc(t.code)}</b></td><td>${esc(t.client_name)}</td><td class="text-right">${fmt(t.total)}</td><td class="text-right">${fmt(t.paid_total)}</td><td class="text-right" style="color:var(--danger);font-weight:700">${fmt(t.balance)}</td></tr>`
+        }), a += "</tbody></table></section>"), $("report-content").innerHTML = a
     } catch (t) {
         toast(t.message, "err")
     }
@@ -1587,7 +1648,13 @@ function printReport() {
     .stat-card{display:inline-block;text-align:center;border:1px solid #ddd;border-radius:8px;padding:12px 20px;margin:4px}
     .stat-card .val{font-size:1.2rem;font-weight:700}
     .stat-card .lbl{font-size:.8rem;opacity:.6}
-    .grid3{display:flex;flex-wrap:wrap;gap:8px}
+    .grid3,.rp-kpis{display:flex;flex-wrap:wrap;gap:8px}
+    .stat-card .sub{font-size:.75rem;opacity:.6}
+    .rp-minor{display:flex;gap:16px;margin:10px 0;font-size:.85rem}
+    .rp-box h3{font-size:1rem;margin:16px 0 6px}
+    .split-row .lbl{display:flex;justify-content:space-between;font-size:.9rem;opacity:1}
+    .split-track{display:none}
+    .badge{font-weight:700}
     .mt-8{margin-top:8px}.mt-16{margin-top:16px}
     @media print{body{padding:0}}</style></head>
     <body><h1>${esc(title)}</h1>${content}</body></html>`);
@@ -1625,15 +1692,22 @@ async function loadActivityLog() {
     if (!d.rows.length) {
         h += `<tr><td colspan="6" style="text-align:center;opacity:.75">Aucune activité</td></tr>`;
     }
+    const ACT = { login: "Connexion", create_order: "Nouvelle commande", edit_order: "Commande modifiée", status_change: "Changement d'étape",
+        payment: "Encaissement", create_client: "Nouveau client", update_client: "Client modifié", create_expense: "Dépense", delete_expense: "Dépense annulée",
+        create_catalog: "Article ajouté", update_catalog: "Article modifié", delete_catalog: "Article supprimé", create_subscription: "Abonnement créé",
+        update_subscription: "Abonnement modifié", use_subscription: "Abonnement utilisé", create_user: "Utilisateur créé", update_user: "Utilisateur modifié",
+        update_permissions: "Droits modifiés", update_settings: "Paramètres modifiés", portal_link_create: "Lien client créé",
+        portal_link_reset: "Lien client renouvelé", portal_link_revoke: "Lien client révoqué" };
+    const ENT = { order: "Commande", client: "Client", expense: "Dépense", catalog: "Catalogue", subscription: "Abonnement", user: "Utilisateur", settings: "Paramètres", payment: "Paiement" };
     for (const r of d.rows) {
         const dt = new Date(r.created_at);
         const ds = dt.toLocaleDateString("fr-FR") + " " + dt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
         h += `<tr>
             <td>${esc(ds)}</td>
             <td>${esc(r.user_name)}</td>
-            <td><span class="badge">${esc(r.user_role)}</span></td>
-            <td>${esc(r.action)}</td>
-            <td>${esc(r.entity || "—")}</td>
+            <td><span class="badge">${esc(ROLE_LABELS[r.user_role] || r.user_role)}</span></td>
+            <td><b>${esc(ACT[r.action] || r.action)}</b></td>
+            <td>${esc(ENT[r.entity] || r.entity || "—")}</td>
             <td>${esc(r.detail || "—")}</td>
         </tr>`;
     }
@@ -1694,7 +1768,7 @@ async function loadExpenses() {
         h += `</div><div style="overflow-x:auto"><table class="mt-16"><thead><tr><th>Date</th><th>Catégorie</th><th>Libellé</th><th>Mode</th><th>Saisi par</th><th class="text-right">Montant</th>${canManage ? "<th></th>" : ""}</tr></thead><tbody>`;
         if (!d.rows.length) h += `<tr><td colspan="7" style="text-align:center;opacity:.75">Aucune dépense</td></tr>`;
         d.rows.forEach(e => {
-            h += `<tr><td>${esc(e.day)}</td><td>${esc(e.category)}</td><td>${esc(e.label)}</td><td>${esc(e.method)}</td><td>${esc(e.created_by)}</td><td class="text-right">${fmt(e.amount)}</td>${canManage ? `<td><button class="btn-d btn-sm" onclick="deleteExpense(${+e.id})">Annuler</button></td>` : ""}</tr>`;
+            h += `<tr><td>${frDay(e.day)}</td><td>${esc(e.category)}</td><td>${esc(e.label)}</td><td>${esc(e.method)}</td><td>${esc(e.created_by)}</td><td class="text-right">${fmt(e.amount)}</td>${canManage ? `<td><button class="btn-o btn-sm btn-danger-ghost" onclick="deleteExpense(${+e.id})">Annuler</button></td>` : ""}</tr>`;
         });
         $("expenses-list").innerHTML = h + "</tbody></table></div>";
     } catch (e) { toast(e.message, "err") }
@@ -1746,7 +1820,7 @@ async function loadInvoices() {
           <td class="truncate">${esc(i.client_name)}</td>
           <td class="text-right">${fmt(i.total)}</td>
           <td class="text-right" style="color:${i.balance > 0 ? "var(--err)" : "var(--ok)"}">${i.balance > 0 ? fmt(i.balance) : "Soldé"}</td>
-          <td style="white-space:nowrap"><button class="btn-o btn-sm" onclick="printOrder(${+i.id},'facture',{duplicata:true})">🖨️ Réimprimer</button>
+          <td style="white-space:nowrap"><button class="btn-o btn-sm" onclick="printOrder(${+i.id},'facture',{duplicata:true})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Réimprimer</button>
           ${i.client_id ? `<button class="btn-o btn-sm" onclick="showRecapDialog(${+i.client_id})">Récap client</button>` : ""}</td>
         </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune facture sur cette période</td></tr>';
         let pag = "";
@@ -1905,6 +1979,11 @@ function closeModal() {
     closeModal.timer = setTimeout(() => m.classList.remove("open", "closing"), 250);
 }
 
+$("os-chips").addEventListener("click", ev => {
+    const b = ev.target.closest("button[data-s]"); if (!b) return;
+    $("os-status").value = b.dataset.s; syncOrderChips(); ordersPage = 1; loadOrders();
+});
+let osTimer; $("os-q").addEventListener("input", () => { clearTimeout(osTimer); osTimer = setTimeout(() => { ordersPage = 1; loadOrders(); }, 300); });
 $("os-q").addEventListener("keydown", t => {
     "Enter" === t.key && loadOrders()
 });
@@ -1937,11 +2016,11 @@ document.addEventListener("click", function(e) {
 function portalLinkButtons(id) {
     var h = '<div id="portal-link-box" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
         '<strong style="font-size:.9rem">Espace client :</strong>' +
-        '<button class="btn btn-sm" style="background:#25D366;border:none;color:#fff" onclick="sendPortalLink(' + id + ')">💬 Envoyer le lien</button>' +
-        '<button class="btn-o btn-sm" onclick="copyPortalLink(' + id + ')">📋 Copier</button>';
+        '<button class="btn btn-sm" style="background:#25D366;border:none;color:#fff" onclick="sendPortalLink(' + id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> Envoyer le lien</button>' +
+        '<button class="btn-o btn-sm" onclick="copyPortalLink(' + id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier</button>';
     if (hasPerm('clients.edit')) h +=
-        '<button class="btn-o btn-sm" onclick="resetPortalLink(' + id + ')">🔄 Nouveau lien</button>' +
-        '<button class="btn-d btn-sm" onclick="revokePortalLink(' + id + ')">⛔ Révoquer</button>';
+        '<button class="btn-o btn-sm" onclick="resetPortalLink(' + id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg> Nouveau lien</button>' +
+        '<button class="btn-o btn-sm btn-danger-ghost" onclick="revokePortalLink(' + id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg> Révoquer</button>';
     return h + '</div>';
 }
 function portalWaUrl(r) {
