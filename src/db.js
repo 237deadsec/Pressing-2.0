@@ -5,7 +5,7 @@ const { hashPwd } = require('./auth');
 const { IS_PROD } = require('./config');
 
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
-  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses'];
+  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'push_subscriptions'];
 
 // ── Connection ──────────────────────────────────────────────────
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -231,6 +231,21 @@ async function initDB() {
     blocked_until TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`)) await q('ALTER TABLE login_attempts ENABLE ROW LEVEL SECURITY');
+
+  // Espace client (/client/<jeton>) : chaque client a un lien personnel et
+  // permanent, envoyé par WhatsApp depuis la caisse à son premier passage.
+  // Le jeton (long, aléatoire) est le secret ; à la première ouverture le
+  // client confirme son numéro. Le gérant peut régénérer ou révoquer le lien.
+  await addColumn('clients', 'portal_token', 'TEXT UNIQUE');
+
+  // Abonnements Web Push de l'espace client, rattachés à un numéro
+  // (9 derniers chiffres, voir src/portal.js) et non à une fiche client :
+  // un même numéro peut avoir plusieurs fiches (variantes du nom).
+  if (await createTable('push_subscriptions', `CREATE TABLE push_subscriptions(
+    id SERIAL PRIMARY KEY, phone_key TEXT NOT NULL,
+    endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_ok_at TIMESTAMPTZ
+  )`)) await q('CREATE INDEX ix_push_phone ON push_subscriptions(phone_key)');
 
   // Supabase expose le schéma public par son API REST (clé anon). RLS sans
   // policy = aucune ligne visible par cette API (mots de passe hachés,

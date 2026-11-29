@@ -14,7 +14,11 @@ const DB_NAME = 'pressing_e2e';
   await admin.end();
   const u = new URL(ADMIN_URL);
   u.pathname = '/' + DB_NAME;
+  // Clés VAPID jetables : les notifications push sont testées contre un faux
+  // service push local (test/e2e/portail.spec.js).
+  const vapid = require('web-push').generateVAPIDKeys();
   Object.assign(process.env, {
+    VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, VAPID_SUBJECT: 'mailto:test@example.com',
     DATABASE_URL: u.toString(),
     PORT: process.env.E2E_PORT || '3901',
     SESSION_SECRET: 'e2e-secret',
