@@ -33,7 +33,7 @@ test('les données saisies ne sont jamais exécutées (application + page de sui
   // ── Données piégées dans tous les champs texte ──
   const settings = await api(page, 'PUT', '/api/settings', {
     shop_name: P('shop'), shop_address: P('addr'), shop_phone: SHORT, shop_niu: SHORT,
-    kilo_price: 1000, default_delay: 2, max_discount_percent: 50, invoice_format: 'A6',
+    kilo_price: 1000, default_delay: 2, max_discount_percent: 50, invoice_format: 'A4',
     invoice_header: P('hdr'), invoice_footer: P('ftr'),
   });
   expect(settings.shop_name).toContain('shop"');
@@ -143,6 +143,6 @@ test('les données saisies ne sont jamais exécutées (application + page de sui
   // Remet un nom de boutique propre pour les autres tests.
   await api(page, 'PUT', '/api/settings', {
     shop_name: 'Light Pressing', shop_address: 'Kribi', shop_phone: '+237 690 00 00 00', shop_niu: '',
-    kilo_price: 1000, default_delay: 2, max_discount_percent: 50, invoice_format: 'A6', invoice_header: '', invoice_footer: '',
+    kilo_price: 1000, default_delay: 2, max_discount_percent: 50, invoice_format: 'A4', invoice_header: '', invoice_footer: '',
   });
 });

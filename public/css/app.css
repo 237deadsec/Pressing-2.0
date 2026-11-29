@@ -416,3 +416,18 @@ hr { border: 0; border-top: 1px solid var(--line) }
   --shadow: var(--shadow-md); --gradient: var(--accent);
 }
 @media (max-width: 640px) { .card table td { white-space: nowrap } }
+
+/* ── Page Impression (rendu : public/print.js) ── */
+#print-layout-card .pl-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,440px);gap:28px;align-items:start}
+#print-layout-card .pl-side{position:sticky;top:84px}
+#print-layout-card .pl-h{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;margin:22px 0 10px;color:var(--txt2)}
+#print-layout-card .pl-h:first-child{margin-top:0}
+#print-layout-card .pl-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 14px;font-size:.88rem}
+#print-layout-card .pl-check{display:flex;align-items:center;gap:8px;margin:0;font-weight:400;cursor:pointer}
+#print-layout-card input[type=checkbox],#print-layout-card input[type=radio]{width:auto;min-width:0;height:auto;margin:0;padding:0;flex:0 0 auto;box-shadow:none}
+#print-layout-card .pl-styles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+#print-layout-card .pl-style{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--brd);border-radius:14px;cursor:pointer;margin:0}
+#print-layout-card .pl-style:has(input:checked){border-color:var(--pri);box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 25%,transparent)}
+#print-layout-card .pl-style b{display:block;font-size:.95rem}
+#print-layout-card .pl-style small{display:block;font-size:.78rem;color:var(--txt2);margin-top:2px;line-height:1.35}
+@media (max-width:900px){#print-layout-card .pl-layout{grid-template-columns:1fr}#print-layout-card .pl-side{position:static}#print-layout-card .pl-styles{grid-template-columns:1fr}}

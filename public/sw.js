@@ -17,6 +17,7 @@ const RUNTIME_CACHE = `runtime-${CACHE_VERSION}`;
 const SHELL_URLS = [
   '/',
   '/app.js',
+  '/print.js',
   '/manifest.json',
   '/offline.html'
 ];
