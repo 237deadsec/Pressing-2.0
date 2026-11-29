@@ -162,6 +162,11 @@ let PAGES = [{
     label: "Abonnements",
     perm: "subscriptions.view"
 }, {
+    id: "expenses",
+    icon: "💸",
+    label: "Dépenses",
+    perm: "expenses.create"
+}, {
     id: "catalog",
     icon: "🏷️",
     label: "Catalogue",
@@ -202,7 +207,7 @@ function nav(e) {
     currentPage = e, $$(".page").forEach(t => t.classList.remove("active"));
     window.scrollTo(0, 0);
     var t = $("p-" + e);
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses()
 }
 
 function toggleSidebar() {
@@ -1147,7 +1152,8 @@ const PERM_LABELS = {
   'subscriptions.view': 'Voir abonnements', 'subscriptions.manage': 'Gérer abonnements', 'subscriptions.use': 'Utiliser abonnement',
   'stats.view': 'Voir statistiques', 'reports.view': 'Voir rapports', 'reports.export': 'Exporter rapports',
   'creances.view': 'Voir créances', 'settings.manage': 'Gérer paramètres',
-  'users.manage': 'Gérer utilisateurs', 'activity.view': 'Voir journal', 'backup.create': 'Sauvegardes'
+  'users.manage': 'Gérer utilisateurs', 'activity.view': 'Voir journal', 'backup.create': 'Sauvegardes',
+  'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense'
 };
 
 let PERMS_DATA = null;
@@ -1301,7 +1307,7 @@ async function loadReports() {
     try {
         var t = await api(`/api/reports?from=${$("rp-from").value}&to=` + $("rp-to").value);
         lastReport = t;
-        let a = `<div class="grid3 mt-16">\n      <div class="stat-card"><div class="val">${fmt(t.ca)}</div><div class="lbl">CA total</div></div>\n      <div class="stat-card"><div class="val">${t.n}</div><div class="lbl">Commandes</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.avg)}</div><div class="lbl">Panier moyen</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.encaissements)}</div><div class="lbl">Encaissements</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.discounts)}</div><div class="lbl">Remises</div></div>\n      <div class="stat-card"><div class="val">${t.cancelled?.n||0}</div><div class="lbl">Annulées (${fmt(t.cancelled?.v||0)})</div></div>\n    </div>`;
+        let a = `<div class="grid3 mt-16">\n      <div class="stat-card"><div class="val">${fmt(t.ca)}</div><div class="lbl">CA total</div></div>\n      <div class="stat-card"><div class="val">${t.n}</div><div class="lbl">Commandes</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.avg)}</div><div class="lbl">Panier moyen</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.encaissements)}</div><div class="lbl">Encaissements</div></div>\n      <div class="stat-card"><div class="val">${fmt(t.discounts)}</div><div class="lbl">Remises</div></div>\n      <div class="stat-card"><div class="val">${t.cancelled?.n||0}</div><div class="lbl">Annulées (${fmt(t.cancelled?.v||0)})</div></div>\n      ${t.expenses==null?"":`<div class="stat-card"><div class="val">${fmt(t.expenses)}</div><div class="lbl">Dépenses</div></div>`}\n    </div>`;
         t.kg && (a += `<p class="mt-8">Kilo : ${t.kg} kg — ${fmt(t.caKilo)}</p>`), a += '<h3 class="mt-16">Par mode de paiement</h3><div class="grid3">', Object.entries(t.byPay || {}).forEach(([t, e]) => {
             a += `<div class="stat-card"><div class="val">${fmt(e)}</div><div class="lbl">${esc(t)}</div></div>`
         }), a += "</div>", t.top && t.top.length && (a += '<h3 class="mt-16">Top articles</h3><table><thead><tr><th>Article</th><th>Qté</th><th class="text-right">CA</th></tr></thead><tbody>', t.top.forEach(t => {
@@ -1427,6 +1433,69 @@ function resetActivityFilters() {
     ids.forEach(id => { const el = $(id); if (el) el.value = ""; });
     actPage = 1;
     loadActivityLog();
+}
+
+/* ══════ SECTION 14e : DÉPENSES (P4.1) ══════════════════════════ */
+
+let EXP_META = null;
+
+async function initExpenses() {
+    try {
+        if (!EXP_META) EXP_META = await api("/api/expenses/meta");
+        $("ex-cat").innerHTML = EXP_META.categories.map(c => `<option>${esc(c)}</option>`).join("");
+        $("ex-method").innerHTML = EXP_META.methods.map(c => `<option>${esc(c)}</option>`).join("");
+        const canView = hasPerm("expenses.view"), canManage = hasPerm("expenses.manage");
+        $("ex-filter").style.display = canView ? "" : "none";
+        $("ex-day-wrap").style.display = canManage ? "" : "none";
+        const today = localDay();
+        $("ex-day").value = today; $("ex-day").max = today;
+        if (!$("ex-to").value) {
+            const d = new Date(); d.setDate(d.getDate() - 29);
+            $("ex-from").value = localDay(d); $("ex-to").value = today;
+        }
+        await loadExpenses();
+    } catch (e) { toast(e.message, "err") }
+}
+
+function localDay(d = new Date()) {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Douala", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+async function loadExpenses() {
+    try {
+        const qs = hasPerm("expenses.view") ? `?from=${$("ex-from").value}&to=${$("ex-to").value}` : "";
+        const d = await api("/api/expenses" + qs);
+        const canManage = hasPerm("expenses.manage");
+        let h = `<div class="grid3 mt-16"><div class="stat-card"><div class="val">${fmt(d.total)}</div><div class="lbl">${d.limited ? "Mes dépenses du jour" : "Total de la période"}</div></div>`;
+        Object.entries(d.byCategory).sort((a, b) => b[1] - a[1]).forEach(([c, v]) => {
+            h += `<div class="stat-card"><div class="val">${fmt(v)}</div><div class="lbl">${esc(c)}</div></div>`;
+        });
+        h += `</div><div style="overflow-x:auto"><table class="mt-16"><thead><tr><th>Date</th><th>Catégorie</th><th>Libellé</th><th>Mode</th><th>Saisi par</th><th class="text-right">Montant</th>${canManage ? "<th></th>" : ""}</tr></thead><tbody>`;
+        if (!d.rows.length) h += `<tr><td colspan="7" style="text-align:center;opacity:.75">Aucune dépense</td></tr>`;
+        d.rows.forEach(e => {
+            h += `<tr><td>${esc(e.day)}</td><td>${esc(e.category)}</td><td>${esc(e.label)}</td><td>${esc(e.method)}</td><td>${esc(e.created_by)}</td><td class="text-right">${fmt(e.amount)}</td>${canManage ? `<td><button class="btn-d btn-sm" onclick="deleteExpense(${+e.id})">Annuler</button></td>` : ""}</tr>`;
+        });
+        $("expenses-list").innerHTML = h + "</tbody></table></div>";
+    } catch (e) { toast(e.message, "err") }
+}
+
+async function saveExpense() {
+    const body = { category: $("ex-cat").value, method: $("ex-method").value, label: $("ex-label").value.trim(), amount: +$("ex-amount").value };
+    if (hasPerm("expenses.manage")) body.day = $("ex-day").value;
+    if (!body.label) return toast("Indiquez un libellé", "err");
+    if (!(body.amount > 0)) return toast("Indiquez un montant", "err");
+    try {
+        await api("/api/expenses", "POST", body);
+        $("ex-label").value = ""; $("ex-amount").value = "";
+        toast("Dépense enregistrée", "ok");
+        loadExpenses();
+    } catch (e) { toast(e.message, "err") }
+}
+
+async function deleteExpense(id) {
+    if (!confirm("Annuler cette dépense ? Elle restera visible dans le journal d'activité.")) return;
+    try { await api("/api/expenses/" + id, "DELETE"); toast("Dépense annulée", "ok"); loadExpenses(); }
+    catch (e) { toast(e.message, "err") }
 }
 
 /* ══════ SECTION 15 : MODAL & ÉCOUTEURS GLOBAUX ══════════════════ */

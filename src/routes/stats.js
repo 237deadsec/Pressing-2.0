@@ -1,6 +1,6 @@
 const { Router } = require('../router');
 const { q1, qAll } = require('../db');
-const { fail, DATE_RE, localDate, APP_TZ } = require('../config');
+const { fail, DATE_RE, localDate, APP_TZ, hasPermission } = require('../config');
 const { auth } = require('../middleware');
 
 const router = Router();
@@ -65,8 +65,12 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
   const cancelled = await q1("SELECT COUNT(*)::int n, COALESCE(SUM(total),0)::int v FROM orders WHERE day BETWEEN $1 AND $2 AND status='annule'", [from, to]);
   const encaissements = await q1(`SELECT COALESCE(SUM(p.amount),0)::int total FROM payments p
     JOIN orders o ON o.id=p.order_id WHERE o.day BETWEEN $1 AND $2 AND o.status!='annule'`, [from, to]);
+  // P4.1 — dépenses de la période, visibles seulement avec le droit correspondant.
+  const expenses = hasPermission(req.user.role, 'expenses.view')
+    ? (await q1('SELECT COALESCE(SUM(amount),0)::int total FROM expenses WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2', [from, to])).total
+    : null;
   res.json({
-    from, to, ca, n: rows.length, avg: rows.length ? Math.round(ca / rows.length) : 0,
+    from, to, ca, expenses, n: rows.length, avg: rows.length ? Math.round(ca / rows.length) : 0,
     kg: Math.round(kg * 100) / 100, caKilo, discounts, encaissements: encaissements.total,
     byDay: Object.entries(byDay).sort().map(([day, v]) => ({ day, v })),
     byPay, top: Object.values(top).sort((a, b) => b.qty - a.qty).slice(0, 10), credits, cancelled

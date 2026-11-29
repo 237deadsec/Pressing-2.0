@@ -22,6 +22,10 @@ const STATUSES = ['depose', 'traitement', 'pret', 'livre', 'annule'];
 const PAYMENT_MODES = ['Espèces', 'Mobile Money', 'Crédit'];
 const PAYMENT_METHODS = ['Espèces', 'Mobile Money'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// P4.1 — dépenses de la boutique
+const EXPENSE_CATEGORIES = ['Produits de lavage', 'Électricité', 'Eau', 'Loyer', 'Salaires',
+  'Transport', 'Entretien / réparations', 'Fournitures', 'Autre'];
+const EXPENSE_METHODS = ['Espèces', 'Mobile Money', 'Virement'];
 
 const TRANSITIONS = {
   depose: ['traitement'], traitement: ['pret'], pret: ['livre'], livre: [], annule: []
@@ -44,7 +48,8 @@ const DEFAULT_PERMISSIONS = {
     'subscriptions.view': false, 'subscriptions.manage': false, 'subscriptions.use': true,
     'stats.view': false, 'reports.view': false, 'reports.export': false,
     'creances.view': false, 'settings.manage': false,
-    'users.manage': false, 'activity.view': false, 'backup.create': false
+    'users.manage': false, 'activity.view': false, 'backup.create': false,
+    'expenses.view': false, 'expenses.create': true, 'expenses.manage': false
   },
   superviseur: {
     'orders.create': true, 'orders.view': true, 'orders.edit': true,
@@ -55,7 +60,8 @@ const DEFAULT_PERMISSIONS = {
     'subscriptions.view': true, 'subscriptions.manage': false, 'subscriptions.use': true,
     'stats.view': true, 'reports.view': true, 'reports.export': false,
     'creances.view': true, 'settings.manage': false,
-    'users.manage': false, 'activity.view': true, 'backup.create': false
+    'users.manage': false, 'activity.view': true, 'backup.create': false,
+    'expenses.view': true, 'expenses.create': true, 'expenses.manage': false
   },
   gerant: {
     'orders.create': true, 'orders.view': true, 'orders.edit': true,
@@ -66,7 +72,8 @@ const DEFAULT_PERMISSIONS = {
     'subscriptions.view': true, 'subscriptions.manage': true, 'subscriptions.use': true,
     'stats.view': true, 'reports.view': true, 'reports.export': true,
     'creances.view': true, 'settings.manage': true,
-    'users.manage': true, 'activity.view': true, 'backup.create': true
+    'users.manage': true, 'activity.view': true, 'backup.create': true,
+    'expenses.view': true, 'expenses.create': true, 'expenses.manage': true
   }
 };
 
@@ -94,6 +101,7 @@ function resetPermissions() {
 module.exports = {
   PORT, SESSION_SECRET, IS_PROD, APP_TZ,
   ROLES, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE,
+  EXPENSE_CATEGORIES, EXPENSE_METHODS,
   TRANSITIONS, CANCELLABLE,
   pad, localDate, fail,
   DEFAULT_PERMISSIONS,
