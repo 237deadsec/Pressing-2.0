@@ -1008,6 +1008,7 @@ async function showClientDetail(id) {
             '<div><strong>Notes :</strong> ' + esc(c.notes || "—") + '</div>' +
             '</div>' +
             (hasPerm('clients.edit') ? '<div style="margin-top:10px"><button class="btn btn-sm" onclick="editClientModal(' + c.id + ')">✏️ Modifier</button></div>' : '') +
+            (c.phone ? portalLinkButtons(c.id) : '') +
             '</div>';
 
         var ordersHtml = '<h3 style="margin:16px 0 8px">Historique des commandes</h3>';
@@ -1755,3 +1756,47 @@ document.addEventListener("click", function(e) {
     btn.appendChild(r);
     r.addEventListener("animationend", () => r.remove(), { once: true });
 });
+
+
+/* ══════ ESPACE CLIENT : lien personnel (WhatsApp) ═══════════════════
+   Chaque client a un lien permanent vers son espace de suivi (/client/…).
+   Envoyer : ouvre WhatsApp avec le message prérempli.
+   Nouveau lien : l'ancien ne marche plus (téléphone perdu, lien transféré).
+   Révoquer : plus aucun accès ni notification. */
+function portalLinkButtons(id) {
+    var h = '<div id="portal-link-box" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
+        '<strong style="font-size:.9rem">Espace client :</strong>' +
+        '<button class="btn btn-sm" style="background:#25D366;border:none;color:#fff" onclick="sendPortalLink(' + id + ')">💬 Envoyer le lien</button>' +
+        '<button class="btn-o btn-sm" onclick="copyPortalLink(' + id + ')">📋 Copier</button>';
+    if (hasPerm('clients.edit')) h +=
+        '<button class="btn-o btn-sm" onclick="resetPortalLink(' + id + ')">🔄 Nouveau lien</button>' +
+        '<button class="btn-d btn-sm" onclick="revokePortalLink(' + id + ')">⛔ Révoquer</button>';
+    return h + '</div>';
+}
+function portalWaUrl(r) {
+    var p = String(r.phone || '').replace(/\D/g, '');
+    if (p.length === 9) p = '237' + p;
+    var msg = 'Bonjour ' + r.name + ',\nVoici votre espace personnel pour suivre vos vêtements chez ' + (S.shop_name || 'Light Pressing') +
+        ' : étapes, montant restant à payer et notifications.\n\n' + r.url +
+        '\n\nOuvrez-le sur votre téléphone puis installez-le sur l\u2019écran d\u2019accueil.';
+    return 'https://wa.me/' + p + '?text=' + encodeURIComponent(msg);
+}
+async function sendPortalLink(id) {
+    try { var r = await api('/api/clients/' + id + '/portal-link'); window.open(portalWaUrl(r), '_blank'); }
+    catch (e) { toast(e.message, 'err'); }
+}
+async function copyPortalLink(id) {
+    try { var r = await api('/api/clients/' + id + '/portal-link'); await navigator.clipboard.writeText(r.url); toast('Lien copié !', 'ok'); }
+    catch (e) { toast(e.message, 'err'); }
+}
+async function resetPortalLink(id) {
+    if (!confirm("Créer un nouveau lien ? L'ancien ne marchera plus et le client devra recevoir le nouveau.")) return;
+    try { var r = await api('/api/clients/' + id + '/portal-link', { method: 'POST' }); toast('Nouveau lien créé', 'ok'); window.open(portalWaUrl(r), '_blank'); }
+    catch (e) { toast(e.message, 'err'); }
+}
+async function revokePortalLink(id) {
+    if (!confirm("Révoquer le lien ? Le client n'aura plus accès à son espace ni aux notifications.")) return;
+    try { await api('/api/clients/' + id + '/portal-link', { method: 'DELETE' }); toast('Lien révoqué', 'ok'); }
+    catch (e) { toast(e.message, 'err'); }
+}
+

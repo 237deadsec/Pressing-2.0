@@ -29,6 +29,8 @@ const backupRouter        = require('./src/routes/backup');
 const healthRouter        = require('./src/routes/health');
 const trackingRouter      = require('./src/routes/tracking');
 const expensesRouter      = require('./src/routes/expenses');
+const portalRouter        = require('./src/routes/portal');
+const { router: portalPagesRouter } = require('./src/routes/portal-pages');
 
 /* ══════════════════════════════════════════════════════════════════
    EXPRESS APP
@@ -48,6 +50,7 @@ app.use((req, res, next) => {
 
 // index.html, app.js et /api/version : servis par src/shell.js (versionnés, voir ce fichier).
 app.use(shellRouter);
+app.use(portalPagesRouter); // espace client /client/ (PWA séparée)
 
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
@@ -90,6 +93,7 @@ app.use('/api/backup', backupRouter);               // /
 app.use('/api/health', healthRouter);               // /
 app.use('/api/track', trackingRouter);              // /:token
 app.use('/api/expenses', expensesRouter);           // /, /:id (P4.1)
+app.use('/api/portal', portalRouter);               // espace client : /login, /me, /push
 
 /* ══════════════════════════════════════════════════════════════════
    HTML / PWA / SPA ROUTES
