@@ -12,6 +12,11 @@ router.get('/', auth('users.manage'), async (req, res) => {
   res.json({ permissions: getPermissions(), defaults: DEFAULT_PERMISSIONS, roles: ROLES });
 });
 
+/* GET /me — droits du compte connecté (relus par l'interface sans reconnexion) */
+router.get('/me', auth(), async (req, res) => {
+  res.json({ permissions: getPermissions()[req.user.role] || {} });
+});
+
 /* PUT / — update permissions */
 router.put('/', auth('users.manage'), async (req, res) => {
   const custom = req.body;
