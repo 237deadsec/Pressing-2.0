@@ -66,6 +66,11 @@ test('facture sur demi-A4 ; trop d\'articles : A4 complet proposé d\'office', a
     await expect(preview(page)).toHaveAttribute('data-format', 'A5');
     await expect(preview(page)).toHaveAttribute('data-pages', '1');
     await expect(page.locator('#pd-fit')).toBeHidden();
+    // Demi-A4 couché (réglage de la boutique) : deux colonnes, une seule feuille.
+    await page.selectOption('#pd-orient', 'landscape');
+    await expect(preview(page)).toHaveAttribute('data-orientation', 'landscape');
+    await expect(preview(page)).toHaveAttribute('data-pages', '1');
+    await expect(page.locator('#pd-fit')).toBeHidden();
     await page.click('#generic-modal.open button:has-text("Fermer")');
 
     // Beaucoup d'articles : passe en A4 complet, et le dit.

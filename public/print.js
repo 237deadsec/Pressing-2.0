@@ -206,6 +206,10 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
 .cols{display:flex;gap:6mm;align-items:flex-start}.cols>div{flex:1 1 50%;min-width:0}
 .compact{line-height:1.25}.compact .head{padding-bottom:2mm}.compact .cards,.compact .code-box,.compact .items,.compact .sum{margin-top:2.5mm}
 .compact .shop-name{font-size:1.35em}.compact .doc-kind{font-size:1.45em}.compact .logo{max-height:13mm}
+.compact .items thead th{padding:1mm 1.2mm}.compact .items tbody td{padding:.75mm 1.2mm}
+.compact .totals{width:100%}.compact .totals td{padding:.5mm 1.5mm}.compact .totals .grand td{padding:1.2mm 2mm}
+.compact .card .val{margin-top:.4mm}.compact .card{padding:1.8mm 2.5mm}.compact .doc-meta{margin-top:.8mm}
+.compact .sign{margin-top:2.5mm}.compact .sign div{padding-top:6mm}.compact .foot{margin-top:2mm;padding-top:1.2mm}
 
 /* Ticket 80 mm */
 .ticket .t-head{text-align:center}
@@ -401,8 +405,17 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
       `<div class="card"><div class="label">Facturé à</div><div class="val">${h(o.client_name)}</div>${o.phone ? `<div>${h(o.phone)}</div>` : ''}</div>` +
       `<div class="card"><div class="label">Dépôt</div><div class="val">${h(o.code)}</div><div class="muted">Déposé le ${h(dateOnly(o.created_at))}${o.delivered_at ? ' · retiré le ' + h(dateOnly(o.delivered_at)) : ''}</div></div>` +
       '</div>';
-    b += itemsTable(o, true);
-    b += `<div class="sum"><div class="words">${words}${pays}</div>${totalsTable(o, true)}</div>`;
+    if (orient === 'landscape') {
+      // Demi-A4 couché (148 mm de haut) : deux colonnes, comme le bon.
+      const cards = b.slice(b.indexOf('<div class="cards">'));
+      b = b.slice(0, b.indexOf('<div class="cards">'));
+      b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div>` +
+        (words || pays ? `<div class="words small mt">${words}${pays}</div>` : '') +
+        `</div><div>${itemsTable(o, true)}</div></div>`;
+    } else {
+      b += itemsTable(o, true);
+      b += `<div class="sum"><div class="words">${words}${pays}</div>${totalsTable(o, true)}</div>`;
+    }
     b += signBlock(S, L) + footBlock(S, L);
     return { kind: 'facture', fmt, orient, title, html: page(title, fmt, orient, L, b, 'facture') };
   }
@@ -540,6 +553,13 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
     fr.addEventListener('load', fit);
   }
 
+  /* Hauteur réelle du contenu (le body a une hauteur minimale d'une page). */
+  function contentHeight(d) {
+    const kids = Array.from(d.body.children);
+    const bottom = kids.length ? Math.max(...kids.map((e) => e.getBoundingClientRect().bottom + (parseFloat(d.defaultView.getComputedStyle(e).marginBottom) || 0))) : 0;
+    return bottom + (parseFloat(d.defaultView.getComputedStyle(d.body).paddingBottom) || 0);
+  }
+
   /* Nombre de pages du document affiché dans l'aperçu (1 pour un ticket). */
   function measurePages(container) {
     const box = container && container.querySelector('.print-preview');
@@ -550,7 +570,9 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
       try {
         const d = fr.contentDocument;
         const ready = d.fonts && d.fonts.load ? d.fonts.load('700 10pt Jakarta').then(() => d.fonts.ready).catch(() => {}) : Promise.resolve();
-        return ready.then(() => Math.max(1, Math.ceil((d.body.scrollHeight - 2) / (hh * MM_PX))));
+        // Marge de sécurité de 4 mm : à l'impression, les blocs insécables
+        // (totaux, signatures) peuvent passer à la page suivante un peu plus tôt.
+        return ready.then(() => Math.max(1, Math.ceil((contentHeight(d) + 4 * MM_PX) / (hh * MM_PX))));
       } catch (e) { return 1; }
     };
     return new Promise((ok) => {
@@ -676,7 +698,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
     PAPER, ORIENTATIONS, FORMATS, FORMAT_LABEL, DEFAULT_LAYOUT,
     layoutOf, resolveFormat, pageSize, amountInWords,
     bon, facture, recap, testPage,
-    print, previewHTML, fitPreview, measurePages, paperHint, openDialog,
+    print, previewHTML, fitPreview, measurePages, contentHeight, paperHint, openDialog,
     sampleOrder, sampleRecap,
     last: null,
   };
