@@ -5,11 +5,14 @@
                        qu'hors ligne, sinon une correction déployée n'arrivait jamais
      • RUNTIME_CACHE → stale-while-revalidate (fonts, images, misc assets)
      • API calls     → network-only  (no offline API caching)
-     • Offline fallback → /offline.html when network fails on navigation
+     • Offline fallback → copie locale de l'application (cache « lp-shell », remplie
+                          par public/offline.js), sinon /offline.html
    ═══════════════════════════════════════════════════════════════ */
 'use strict';
 
-const CACHE_VERSION = 'pp-v4';
+const CACHE_VERSION = 'pp-v5';
+// Copie de l'application pour démarrer sans Internet : gérée par la page (offline.js).
+const SHELL_COPY = 'lp-shell';
 const STATIC_CACHE  = `static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `runtime-${CACHE_VERSION}`;
 
@@ -18,6 +21,7 @@ const SHELL_URLS = [
   '/',
   '/app.js',
   '/print.js',
+  '/offline.js',
   '/manifest.json',
   '/offline.html'
 ];
@@ -37,7 +41,7 @@ self.addEventListener('activate', e => {
     caches.keys()
       .then(keys => Promise.all(
         keys
-          .filter(k => k !== STATIC_CACHE && k !== RUNTIME_CACHE)
+          .filter(k => k !== STATIC_CACHE && k !== RUNTIME_CACHE && k !== SHELL_COPY)
           .map(k => caches.delete(k))
       ))
       .then(() => self.clients.claim())
@@ -58,9 +62,12 @@ self.addEventListener('fetch', e => {
 
   // Navigation requests → network first, offline fallback
   if (request.mode === 'navigate') {
+    // Sans réseau, la caisse s'ouvre quand même : on sert la copie locale de l'appli.
+    const isApp = url.pathname === '/' || url.pathname === '/index.html';
     e.respondWith(
       fetch(request)
-        .catch(() => caches.match('/offline.html'))
+        .catch(() => (isApp ? caches.match('/', { ignoreSearch: true }) : Promise.resolve(null))
+          .then(r => r || caches.match('/offline.html')))
     );
     return;
   }
@@ -75,7 +82,7 @@ self.addEventListener('fetch', e => {
           caches.open(STATIC_CACHE).then(c => c.put(request, clone));
         }
         return resp;
-      }).catch(() => caches.match(request))
+      }).catch(() => caches.match(request).then(r => r || caches.match(request, { ignoreSearch: true })))
     );
     return;
   }

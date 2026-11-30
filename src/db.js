@@ -119,6 +119,14 @@ async function initDB() {
   // P2.1 — catégories du catalogue
   await addColumn('catalog', 'category', "TEXT DEFAULT 'Divers'");
 
+  // Mode hors ligne : chaque opération saisie sans Internet porte un identifiant
+  // unique (client_uuid). Rejouée deux fois à la synchronisation, elle n'est
+  // enregistrée qu'une fois.
+  await addColumn('orders', 'client_uuid', 'TEXT UNIQUE');
+  await addColumn('orders', 'offline_at', 'TEXT');
+  await addColumn('payments', 'client_uuid', 'TEXT UNIQUE');
+  await addColumn('status_history', 'client_uuid', 'TEXT UNIQUE');
+
   await createIndex('ix_orders_track', 'orders', 'track_token');
   await createIndex('ix_orders_day', 'orders', 'day');
   await createIndex('ix_orders_status', 'orders', 'status');

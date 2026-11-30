@@ -41,6 +41,10 @@ let U = null,
         // Accepte aussi la forme api(url, "POST", données) utilisée par les écrans
         // clients et abonnements : sans ça la requête partait en GET et rien n'était enregistré.
         if (typeof e === "string") e = data === undefined ? { method: e } : { method: e, body: JSON.stringify(data) };
+        // Mode hors ligne (public/offline.js) : cache de lecture et file d'attente des saisies.
+        return window.LPOFF ? LPOFF.call(t, e, rawApi) : rawApi(t, e);
+    },
+    rawApi = async (t, e = {}) => {
         t = await fetch(t, {
             headers: {
                 "Content-Type": "application/json"
@@ -50,7 +54,7 @@ let U = null,
             error: "Erreur réseau"
         }));
         if (t.ok) return e;
-        throw new Error(e.error || "Erreur")
+        throw Object.assign(new Error(e.error || "Erreur"), { status: t.status })
     };
 
 let SEARCH_RESULTS = [], USERS_LIST = [];
@@ -92,9 +96,10 @@ async function doChangePwd() {
 }
 
 async function doLogout() {
+    if (window.LPOFF && !(await LPOFF.beforeLogout())) return;
     await fetch("/api/logout", {
         method: "POST"
-    }), location.reload()
+    }).catch(() => {}), location.reload()
 }
 
 

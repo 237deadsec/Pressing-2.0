@@ -95,7 +95,8 @@ app.use('/api/health', healthRouter);               // /
 app.use('/api/track', trackingRouter);              // /:token
 app.use('/api/expenses', expensesRouter);           // /, /:id (P4.1)
 app.use('/api/invoices', invoicesRouter);           // / (historique des factures, P4.3)
-app.use('/api/portal', portalRouter);               // espace client : /login, /me, /push
+app.use('/api/portal', portalRouter);
+app.use('/api/offline', require('./src/routes/sync')); // mode hors ligne : /snapshot, /sync               // espace client : /login, /me, /push
 
 /* ══════════════════════════════════════════════════════════════════
    HTML / PWA / SPA ROUTES

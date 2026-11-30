@@ -1,37 +1,64 @@
 const { Router } = require('../router');
-const { pool, qAll } = require('../db');
+const { pool, q1, qAll } = require('../db');
 const { fail, PAYMENT_METHODS } = require('../config');
 const { orderWithPayments, logActivity } = require('../helpers');
 const { auth } = require('../middleware');
 
 const router = Router();
 
-/* POST /:id/pay — partial payment */
-router.post('/:id/pay', auth('payments.create'), async (req, res) => {
-  const method = req.body?.method;
-  if (!PAYMENT_METHODS.includes(method)) return fail(res, 'Mode de règlement invalide');
-  const amount = Math.round(+req.body?.amount);
-  if (!(amount > 0)) return fail(res, 'Montant invalide');
+/**
+ * Enregistre un paiement. Utilisé par POST /:id/pay et la synchronisation hors ligne.
+ * off = { uuid, at }. Retourne { order, actual, duplicate }.
+ */
+async function addPayment(user, orderId, rawAmount, method, off = {}) {
+  const { OpError, offlineTime, UUID_RE } = require('./orders');
+  if (!PAYMENT_METHODS.includes(method)) throw new OpError('Mode de règlement invalide');
+  const amount = Math.round(+rawAmount);
+  if (!(amount > 0)) throw new OpError('Montant invalide');
+  const uuid = UUID_RE.test(off.uuid || '') ? off.uuid : null;
+  if (uuid) {
+    const ex = await q1('SELECT order_id, amount FROM payments WHERE client_uuid=$1', [uuid]);
+    if (ex) return { order: await orderWithPayments(ex.order_id), actual: ex.amount, duplicate: true };
+  }
+  const at = off.at ? offlineTime(off.at) : null;
   // Verrou sur la commande : deux encaissements simultanés ne peuvent pas
   // dépasser le solde.
   const db = await pool.connect();
   let o, actual;
   try {
     await db.query('BEGIN');
-    o = (await db.query('SELECT id, code, status, total FROM orders WHERE id=$1 FOR UPDATE', [+req.params.id])).rows[0];
-    if (!o) { await db.query('ROLLBACK'); return fail(res, 'Commande introuvable', 404); }
-    if (o.status === 'annule') { await db.query('ROLLBACK'); return fail(res, 'Commande annulée'); }
+    o = (await db.query('SELECT id, code, status, total FROM orders WHERE id=$1 FOR UPDATE', [orderId])).rows[0];
+    if (!o) throw new OpError('Commande introuvable', 404);
+    if (o.status === 'annule') throw new OpError('Commande annulée');
     const paid = (await db.query('SELECT COALESCE(SUM(amount),0)::int t FROM payments WHERE order_id=$1', [o.id])).rows[0].t;
     const balance = o.total - paid;
-    if (balance <= 0) { await db.query('ROLLBACK'); return fail(res, 'Commande déjà intégralement réglée'); }
+    if (balance <= 0) throw new OpError('Commande déjà intégralement réglée');
     actual = Math.min(amount, balance);
-    await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
-      [o.id, actual, method, new Date().toISOString(), req.user.username]);
+    await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by,client_uuid) VALUES($1,$2,$3,$4,$5,$6)',
+      [o.id, actual, method, (at || new Date()).toISOString(), user.username, uuid]);
     await db.query('COMMIT');
-  } catch (e) { await db.query('ROLLBACK').catch(() => {}); throw e; }
-  finally { db.release(); }
-  logActivity(req.user, 'payment', 'order', o.id, `${o.code} — ${actual} FCFA (${method})`);
-  res.json(await orderWithPayments(o.id));
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505' && uuid) {
+      const ex = await q1('SELECT order_id, amount FROM payments WHERE client_uuid=$1', [uuid]);
+      if (ex) return { order: await orderWithPayments(ex.order_id), actual: ex.amount, duplicate: true };
+    }
+    throw e;
+  } finally { db.release(); }
+  logActivity(user, 'payment', 'order', o.id, `${o.code} — ${actual} FCFA (${method})${at ? ' (saisie hors ligne)' : ''}`);
+  return { order: await orderWithPayments(o.id), actual, duplicate: false };
+}
+
+/* POST /:id/pay — partial payment */
+router.post('/:id/pay', auth('payments.create'), async (req, res) => {
+  const { OpError } = require('./orders');
+  try {
+    const r = await addPayment(req.user, +req.params.id, req.body?.amount, req.body?.method, { uuid: req.body?.client_uuid });
+    res.json(r.order);
+  } catch (e) {
+    if (e instanceof OpError) return fail(res, e.message, e.status);
+    throw e;
+  }
 });
 
 /* GET /:id/payments — list payments for an order */
@@ -41,3 +68,4 @@ router.get('/:id/payments', auth('payments.view'), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.addPayment = addPayment;

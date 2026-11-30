@@ -18,34 +18,66 @@ async function withPortal(req, o, created) {
 
 const router = Router();
 
-// POST /api/orders — create
-router.post('/', auth('orders.create'), async (req, res) => {
-  const b = req.body || {}, u = req.user;
+/* ── Saisie hors ligne : contrôles communs ──────────────────────────────
+   Une opération faite sans Internet arrive plus tard avec :
+     • uuid  : identifiant unique (rejouer l'opération ne la duplique pas) ;
+     • at    : heure réelle de la saisie (la caisse du jour concerné reste juste) ;
+     • code / track_token : numéro déjà imprimé sur le bon du client. */
+class OpError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+const UUID_RE = /^[A-Za-z0-9-]{16,64}$/;
+const OFFLINE_CODE_RE = /^LP-\d{6}-H[A-Z0-9]{2}\d{2,3}$/;
+const TOKEN_RE = /^[A-Za-z0-9_-]{16,40}$/;
+const MAX_OFFLINE_DAYS = 7; // coupure de 3 jours demandée, avec marge
+
+// Heure de saisie acceptée : ni dans le futur (5 min de marge), ni trop ancienne.
+function offlineTime(at) {
+  const t = Date.parse(at);
+  const now = Date.now();
+  if (!Number.isFinite(t) || t > now + 5 * 60e3 || t < now - MAX_OFFLINE_DAYS * 86400e3) return null;
+  return new Date(t);
+}
+// Une notification « commande prête » envoyée trois jours après n'aide personne.
+const freshEnough = (d) => !d || Date.now() - d.getTime() < 2 * 3600e3;
+
+/**
+ * Crée une commande. Utilisé par POST /api/orders et par la synchronisation.
+ * off = { uuid, at, code, track_token, expected_total } (tous facultatifs).
+ * Retourne { order, portalLink, duplicate, warnings }.
+ */
+async function createOrder(u, b, off = {}) {
+  const warnings = [];
+  const uuid = UUID_RE.test(off.uuid || '') ? off.uuid : null;
+  if (uuid) {
+    const ex = await q1('SELECT id FROM orders WHERE client_uuid=$1', [uuid]);
+    if (ex) return { order: await orderWithPayments(ex.id), duplicate: true, warnings };
+  }
   const name = String(b.client || '').trim().slice(0, 100);
   const phone = String(b.phone || '').trim().slice(0, 40);
-  if (!name) return fail(res, 'Nom du client requis');
-  if (!PAYMENT_MODES.includes(b.payment)) return fail(res, 'Mode de paiement invalide');
+  if (!name) throw new OpError('Nom du client requis');
+  if (!PAYMENT_MODES.includes(b.payment)) throw new OpError('Mode de paiement invalide');
   const type = b.type === 'kilo' ? 'kilo' : 'article';
   let items = null, weight = null, price_kg = null, kilo_items = null, subtotal = 0;
 
   if (type === 'article') {
-    if (!Array.isArray(b.items) || !b.items.length) return fail(res, 'Le panier est vide');
+    if (!Array.isArray(b.items) || !b.items.length) throw new OpError('Le panier est vide');
     const isExpress = !!b.express;
     items = [];
     for (const it of b.items) {
       const c = await q1('SELECT * FROM catalog WHERE id=$1 AND active=true', [+it.id]);
       const qty = Math.floor(+it.qty);
-      if (!c || !(qty > 0) || qty > 1000) return fail(res, 'Article invalide');
+      if (!c || !(qty > 0) || qty > 1000) throw new OpError('Article invalide');
       const unitPrice = isExpress && c.price_express > 0 ? c.price_express : c.price;
       items.push({ id: c.id, name: c.name, icon: c.icon, price: unitPrice, qty, express: isExpress });
       subtotal += unitPrice * qty;
     }
   } else {
     weight = Math.round(+b.weight * 100) / 100;
-    if (!(weight > 0) || weight > 1000) return fail(res, 'Poids invalide');
+    if (!(weight > 0) || weight > 1000) throw new OpError('Poids invalide');
     const def = +(await getS('kilo_price'));
     price_kg = u.role === 'caissier' ? def : Math.round(+b.price_kg || def);
-    if (!(price_kg > 0)) return fail(res, 'Tarif au kilo invalide');
+    if (!(price_kg > 0)) throw new OpError('Tarif au kilo invalide');
     subtotal = Math.round(weight * price_kg);
     kilo_items = String(b.kilo_items || '').slice(0, 2000);
   }
@@ -56,11 +88,22 @@ router.post('/', auth('orders.create'), async (req, res) => {
     discount = Math.max(0, Math.min(maxDisc, Math.round(+b.discount)));
     if (discount > 0) {
       discount_reason = String(b.discount_reason || '').trim().slice(0, 200);
-      if (!discount_reason) return fail(res, 'Motif de la remise obligatoire');
+      if (!discount_reason) throw new OpError('Motif de la remise obligatoire');
     }
   }
   const total = subtotal - discount;
   const promise = DATE_RE.test(b.promise_date || '') ? b.promise_date : null;
+
+  // Hors ligne : le montant encaissé est celui calculé à la caisse. Si les prix ont
+  // changé entre-temps, on n'invente pas d'argent : on enregistre ce qui a été reçu.
+  const at = off.at ? offlineTime(off.at) : null;
+  let collected = total;
+  if (off.at && Number.isFinite(+off.expected_total) && +off.expected_total !== total) {
+    const exp = Math.max(0, Math.round(+off.expected_total));
+    warnings.push(`Total recalculé ${total} F au lieu de ${exp} F (prix modifiés pendant la coupure)` +
+      (exp > total ? ' : trop perçu à rendre au client' : ' : reste dû ajouté au solde du client'));
+    collected = Math.min(total, exp);
+  }
 
   const client = await pool.connect();
   try {
@@ -70,25 +113,35 @@ router.post('/', auth('orders.create'), async (req, res) => {
       ? cr.rows[0].id
       : (await client.query('INSERT INTO clients(name,phone) VALUES($1,$2) RETURNING id', [name, phone])).rows[0].id;
 
-    const day = localDate();
-    const code = await nextOrderCode(day, client);
-    const now = new Date().toISOString();
-    const trackToken = crypto.randomBytes(12).toString('base64url');
+    const when = at || new Date();
+    const day = localDate(when);
+    let code = null;
+    if (OFFLINE_CODE_RE.test(off.code || '')) {
+      const taken = (await client.query('SELECT 1 FROM orders WHERE code=$1', [off.code])).rows[0];
+      if (taken) warnings.push(`Le numéro ${off.code} existait déjà : nouveau numéro attribué`);
+      else code = off.code;
+    }
+    if (!code) code = await nextOrderCode(day, client);
+    const now = when.toISOString();
+    let trackToken = TOKEN_RE.test(off.track_token || '') ? off.track_token : null;
+    if (trackToken && (await client.query('SELECT 1 FROM orders WHERE track_token=$1', [trackToken])).rows[0]) trackToken = null;
+    trackToken = trackToken || crypto.randomBytes(12).toString('base64url');
 
     const or = await client.query(`INSERT INTO orders(code,type,client_id,client_name,phone,items,weight,price_kg,kilo_items,
-      subtotal,discount,discount_reason,total,status,payment_mode,promise_date,day,created_at,created_by,track_token)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'depose',$14,$15,$16,$17,$18,$19) RETURNING id`,
+      subtotal,discount,discount_reason,total,status,payment_mode,promise_date,day,created_at,created_by,track_token,client_uuid,offline_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'depose',$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
       [code, type, cid, name, phone, items ? JSON.stringify(items) : null, weight, price_kg, kilo_items,
-       subtotal, discount, discount_reason, total, b.payment, promise, day, now, u.username, trackToken]);
+       subtotal, discount, discount_reason, total, b.payment, promise, day, now, u.username, trackToken,
+       uuid, at ? new Date().toISOString() : null]);
     const orderId = or.rows[0].id;
     const portalLink = await portal.ensurePortalToken(cid, client);
 
-    await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by) VALUES($1,NULL,$2,$3,$4)',
-      [orderId, 'depose', now, u.username]);
+    await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note) VALUES($1,NULL,$2,$3,$4,$5)',
+      [orderId, 'depose', now, u.username, at ? 'Saisie hors ligne' : null]);
 
     if (b.payment !== 'Crédit') {
-      await client.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
-        [orderId, total, b.payment, now, u.username]);
+      if (collected > 0) await client.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
+        [orderId, collected, b.payment, now, u.username]);
     } else {
       const acompte = Math.max(0, Math.min(total, Math.round(+b.acompte || 0)));
       if (acompte > 0) {
@@ -99,15 +152,31 @@ router.post('/', auth('orders.create'), async (req, res) => {
     }
 
     await client.query('COMMIT');
-    logActivity(u, 'create_order', 'order', orderId, `${code} — ${name} — ${total} FCFA`);
+    logActivity(u, 'create_order', 'order', orderId, `${code} — ${name} — ${total} FCFA${at ? ' (saisie hors ligne)' : ''}`);
     const created = await orderWithPayments(orderId);
-    await portal.notifyStatus(created, 'depose');
-    res.json(await withPortal(req, created, portalLink));
+    if (freshEnough(at)) await portal.notifyStatus(created, 'depose');
+    return { order: created, portalLink, duplicate: false, warnings };
   } catch (e) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
+    // Deux envois simultanés de la même opération : le second retrouve le premier.
+    if (e.code === '23505' && uuid) {
+      const ex = await q1('SELECT id FROM orders WHERE client_uuid=$1', [uuid]);
+      if (ex) return { order: await orderWithPayments(ex.id), duplicate: true, warnings };
+    }
+    throw e;
+  } finally { client.release(); }
+}
+
+// POST /api/orders — create
+router.post('/', auth('orders.create'), async (req, res) => {
+  try {
+    const r = await createOrder(req.user, req.body || {}, { uuid: (req.body || {}).client_uuid });
+    res.json(await withPortal(req, r.order, r.portalLink));
+  } catch (e) {
+    if (e instanceof OpError) return fail(res, e.message, e.status);
     console.error('Erreur création commande:', e.message);
     fail(res, 'Erreur lors de la création', 500);
-  } finally { client.release(); }
+  }
 });
 
 // GET /api/orders — list
@@ -202,31 +271,39 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
   }
 });
 
-// PUT /api/orders/:id/status — change status
-router.put('/:id/status', auth('orders.status', 'orders.cancel'), async (req, res) => {
-  const st = req.body?.status;
-  if (!STATUSES.includes(st)) return fail(res, 'Statut invalide');
-
-  const o = await orderWithPayments(+req.params.id);
-  if (!o) return fail(res, 'Commande introuvable', 404);
-  const role = req.user.role;
+/**
+ * Change le statut d'une commande. Utilisé par PUT /:id/status et la synchronisation.
+ * off = { uuid, at } : saisie hors ligne. Retourne { order, duplicate }.
+ */
+async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
+  if (!STATUSES.includes(st)) throw new OpError('Statut invalide');
+  const uuid = UUID_RE.test(off.uuid || '') ? off.uuid : null;
+  if (uuid && await q1('SELECT 1 FROM status_history WHERE client_uuid=$1', [uuid]))
+    return { order: await orderWithPayments(orderId), duplicate: true };
+  const o = await orderWithPayments(orderId);
+  if (!o) throw new OpError('Commande introuvable', 404);
+  // Rejouée après coup (ou faite aussi sur un autre poste) : déjà dans l'état voulu.
+  if (off.at && o.status === st) return { order: o, duplicate: true };
+  const role = user.role;
 
   if (st === 'annule') {
-    if (!CANCELLABLE.includes(o.status)) return fail(res, 'Impossible d\'annuler une commande ' + o.status);
-    if (!hasPermission(role, 'orders.cancel')) return fail(res, 'Annulation non autorisée pour votre rôle', 403);
-    if (o.invoice_no && role !== 'gerant') return fail(res, 'Commande facturée : annulation réservée au gérant', 403);
+    if (!CANCELLABLE.includes(o.status)) throw new OpError('Impossible d\'annuler une commande ' + o.status);
+    if (!hasPermission(role, 'orders.cancel')) throw new OpError('Annulation non autorisée pour votre rôle', 403);
+    if (o.invoice_no && role !== 'gerant') throw new OpError('Commande facturée : annulation réservée au gérant', 403);
   } else {
-    if (!hasPermission(role, 'orders.status')) return fail(res, 'Changement de statut non autorisé pour votre rôle', 403);
+    if (!hasPermission(role, 'orders.status')) throw new OpError('Changement de statut non autorisé pour votre rôle', 403);
     const allowed = TRANSITIONS[o.status] || [];
-    if (!allowed.includes(st)) return fail(res, `Transition ${o.status} → ${st} non autorisée. Transitions possibles : ${allowed.join(', ') || 'aucune'}`);
+    if (!allowed.includes(st)) throw new OpError(`Transition ${o.status} → ${st} non autorisée. Transitions possibles : ${allowed.join(', ') || 'aucune'}`);
     if (st === 'livre') {
       if (o.balance > 0 && role === 'caissier')
-        return fail(res, `Solde impayé : ${o.balance} F. Encaissez avant de livrer.`);
+        throw new OpError(`Solde impayé : ${o.balance} F. Encaissez avant de livrer.`);
     }
   }
 
-  const now = new Date().toISOString();
-  const note = String(req.body?.note || '').trim().slice(0, 300) || null;
+  const at = off.at ? offlineTime(off.at) : null;
+  const now = (at || new Date()).toISOString();
+  let note = String(rawNote || '').trim().slice(0, 300) || null;
+  if (at) note = note ? note + ' (hors ligne)' : 'Saisie hors ligne';
 
   const client = await pool.connect();
   try {
@@ -237,15 +314,30 @@ router.put('/:id/status', auth('orders.status', 'orders.cancel'), async (req, re
       if (!invoice_no) invoice_no = await nextInvoiceNo(client);
     }
     await client.query('UPDATE orders SET status=$1,delivered_at=$2,invoice_no=$3 WHERE id=$4', [st, delivered_at, invoice_no, o.id]);
-    await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note) VALUES($1,$2,$3,$4,$5,$6)',
-      [o.id, o.status, st, now, req.user.username, note]);
+    await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note,client_uuid) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [o.id, o.status, st, now, user.username, note, uuid]);
     await client.query('COMMIT');
-    logActivity(req.user, 'status_change', 'order', o.id, `${o.code} : ${o.status} → ${st}`);
-  } catch (e) { await client.query('ROLLBACK'); throw e; }
-  finally { client.release(); }
+    logActivity(user, 'status_change', 'order', o.id, `${o.code} : ${o.status} → ${st}${at ? ' (hors ligne)' : ''}`);
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505' && uuid) return { order: await orderWithPayments(o.id), duplicate: true };
+    throw e;
+  } finally { client.release(); }
 
-  await portal.notifyStatus(o, st);
-  res.json(await withPortal(req, await orderWithPayments(o.id)));
+  if (freshEnough(at)) await portal.notifyStatus(o, st);
+  return { order: await orderWithPayments(o.id), duplicate: false };
+}
+
+// PUT /api/orders/:id/status — change status
+router.put('/:id/status', auth('orders.status', 'orders.cancel'), async (req, res) => {
+  try {
+    const r = await changeOrderStatus(req.user, +req.params.id, req.body?.status, req.body?.note);
+    res.json(await withPortal(req, r.order));
+  } catch (e) {
+    if (e instanceof OpError) return fail(res, e.message, e.status);
+    throw e;
+  }
 });
 
 module.exports = router;
+Object.assign(module.exports, { createOrder, changeOrderStatus, withPortal, OpError, offlineTime, UUID_RE });

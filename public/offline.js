@@ -1,0 +1,593 @@
+/* ══════════════════════════════════════════════════════════════════════
+ *  Mode hors ligne de la caisse
+ *  ──────────────────────────────────────────────────────────────────
+ *  Sans Internet, la caisse continue de :
+ *    • créer des commandes (numéro définitif imprimé sur le bon : LP-AAMMJJ-Hxxnn),
+ *    • encaisser un solde, faire avancer une commande (traitement, prêt, livré, annulé),
+ *    • consulter les commandes en cours, les clients et le catalogue.
+ *  Chaque saisie est d'abord écrite sur l'appareil (IndexedDB), puis envoyée au
+ *  serveur dans l'ordre dès que la connexion revient (POST /api/offline/sync).
+ *  Chaque opération porte un identifiant unique : un renvoi ne crée pas de doublon.
+ *
+ *  Le reste (modifier une commande, catalogue, paramètres, utilisateurs…)
+ *  demande une connexion : un message le dit clairement.
+ *
+ *  app.js passe tous ses appels API par LPOFF.call (voir « api » dans app.js).
+ * ══════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+
+  /* ── Stockage local (IndexedDB, repli en mémoire) ─────────────────── */
+  const MEM = new Map();
+  let dbp = null;
+  function db() {
+    if (!dbp) dbp = new Promise((ok) => {
+      try {
+        const r = indexedDB.open('lp-offline', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => ok(r.result);
+        r.onerror = () => ok(null);
+      } catch (_) { ok(null); }
+    });
+    return dbp;
+  }
+  async function get(k) {
+    const d = await db();
+    if (!d) return MEM.get(k);
+    return new Promise((ok) => {
+      try {
+        const r = d.transaction('kv').objectStore('kv').get(k);
+        r.onsuccess = () => ok(r.result);
+        r.onerror = () => ok(MEM.get(k));
+      } catch (_) { ok(MEM.get(k)); }
+    });
+  }
+  async function set(k, v) {
+    MEM.set(k, v);
+    const d = await db();
+    if (!d) return;
+    return new Promise((ok, ko) => {
+      try {
+        const tx = d.transaction('kv', 'readwrite');
+        v === undefined ? tx.objectStore('kv').delete(k) : tx.objectStore('kv').put(v, k);
+        tx.oncomplete = () => ok();
+        tx.onerror = () => ko(tx.error || new Error('Stockage local impossible'));
+      } catch (e) { ko(e); }
+    });
+  }
+  // Toute modification de la file passe par un verrou : deux onglets ne s'écrasent pas.
+  const withLock = (name, fn) => (navigator.locks && navigator.locks.request)
+    ? navigator.locks.request(name, fn) : fn();
+
+  /* ── État ─────────────────────────────────────────────────────────── */
+  let queue = [], conflicts = [], snap = null, meta = {}, idmap = {};
+  let online = navigator.onLine !== false, syncing = false, authNeeded = false, lastNotice = null;
+  const CACHE_MAX = 60;
+
+  const ready = (async () => {
+    try {
+      queue = (await get('queue')) || [];
+      conflicts = (await get('conflicts')) || [];
+      snap = (await get('snap')) || null;
+      meta = (await get('meta')) || {};
+      idmap = (await get('idmap')) || {};
+    } catch (_) { /* stockage indisponible : mode en mémoire */ }
+    if (!meta.device) {
+      const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      const r = crypto.getRandomValues(new Uint8Array(2));
+      meta.device = A[r[0] % A.length] + A[r[1] % A.length];
+      meta.seq = {};
+      await set('meta', meta).catch(() => {});
+    }
+  })();
+
+  async function reloadQueue() { queue = (await get('queue')) || []; conflicts = (await get('conflicts')) || []; }
+
+  /* ── Outils ───────────────────────────────────────────────────────── */
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
+  const token = () => btoa(String.fromCharCode.apply(null, crypto.getRandomValues(new Uint8Array(16))))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const pad = (n) => String(n).padStart(2, '0');
+  const localDay = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  // Variables globales d'app.js (déclarées avec let : lues à l'exécution).
+  /* global U, S, CAT, PERMS, currentPage */
+  const user = () => (typeof U !== 'undefined' && U) || {};
+  const settings = () => (typeof S !== 'undefined' && S) || {};
+  const catalog = () => (typeof CAT !== 'undefined' && CAT) || [];
+  const perms = () => (typeof PERMS !== 'undefined' && PERMS) || {};
+  const toastMsg = (m, k) => { try { window.toast(m, k); } catch (_) { /* avant app.js */ } };
+
+  function isNetErr(e) {
+    return !e || e.name === 'TypeError' || e.name === 'AbortError' || e.name === 'TimeoutError'
+      || [0, 502, 503, 504].includes(e.status) || (e.status >= 500 && e.message === 'Erreur réseau');
+  }
+  const offErr = () => Object.assign(new Error('Pas de connexion Internet : cette action sera possible au retour du réseau.'), { offline: true });
+
+  function timed(raw, url, opts, ms) {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), ms);
+    return raw(url, Object.assign({}, opts, { signal: c.signal })).finally(() => clearTimeout(t));
+  }
+
+  function setOnline(v) {
+    if (online === v) return;
+    online = v;
+    render();
+    if (v) { toastMsg('Connexion rétablie', 'ok'); sync(); }
+    else toastMsg('Hors ligne : la caisse continue, les saisies seront envoyées au retour du réseau', 'err');
+  }
+
+  /* ── Cache de lecture ─────────────────────────────────────────────── */
+  const NO_CACHE = /^\/api\/(version|backup|login|logout|password|offline\/)/;
+  async function cachePut(url, data) {
+    if (NO_CACHE.test(url)) return;
+    meta.cacheKeys = (meta.cacheKeys || []).filter((k) => k !== url);
+    meta.cacheKeys.push(url);
+    const drop = meta.cacheKeys.length > CACHE_MAX ? meta.cacheKeys.splice(0, meta.cacheKeys.length - CACHE_MAX) : [];
+    try {
+      await set('c:' + url, { at: Date.now(), data });
+      for (const k of drop) await set('c:' + k, undefined);
+      await set('meta', meta);
+    } catch (_) { /* plein : tant pis pour ce cache */ }
+  }
+  async function clearReadCache() {
+    for (const k of meta.cacheKeys || []) await set('c:' + k, undefined).catch(() => {});
+    meta.cacheKeys = [];
+    snap = null;
+    await set('snap', undefined).catch(() => {});
+    await set('meta', meta).catch(() => {});
+  }
+
+  async function refreshSnapshot(raw) {
+    const P = perms();
+    if (!P['orders.view']) return;
+    try {
+      snap = await timed(raw, '/api/offline/snapshot', {}, 20000);
+      await set('snap', snap);
+      render();
+    } catch (_) { /* on garde l'ancienne copie */ }
+  }
+
+  /* ── Vue locale d'une commande (copie serveur + saisies en attente) ─ */
+  const sameOrder = (op, o) => (op.order_id && op.order_id === o.id) || (op.order_uuid && op.order_uuid === (o.client_uuid || o.uuid));
+  function overlay(o) {
+    if (!o || typeof o !== 'object') return o;
+    o = clone(o);
+    o.payments = o.payments || [];
+    o.status_history = o.status_history || [];
+    let n = 0;
+    for (const op of queue) {
+      if (op.kind === 'pay' && sameOrder(op, o)) {
+        const amt = Math.min(op.amount, Math.max(0, o.total - (o.paid_total || 0)));
+        o.payments.push({ amount: amt, method: op.method, created_at: op.at, created_by: op.by, pending: true });
+        o.paid_total = (o.paid_total || 0) + amt; n++;
+      } else if (op.kind === 'status' && sameOrder(op, o)) {
+        o.status_history.push({ old_status: o.status, new_status: op.status, changed_at: op.at, changed_by: op.by, note: (op.note ? op.note + ' ' : '') + '(en attente d\'envoi)' });
+        o.status = op.status; n++;
+      }
+    }
+    o.balance = o.total - (o.paid_total || 0);
+    if (n) o.pending_ops = n;
+    return o;
+  }
+  const localOrders = () => queue.filter((op) => op.kind === 'order').map((op) => overlay(op.view));
+  function findOrder(id) {
+    id = +id;
+    if (id < 0) return localOrders().find((o) => o.id === id) || null;
+    const o = snap && snap.orders.find((x) => x.id === id);
+    return o ? overlay(o) : null;
+  }
+
+  function listOrders(url) {
+    const p = new URL(url, location.origin).searchParams;
+    const st = p.get('status') || 'all', qq = (p.get('q') || '').toLowerCase();
+    const from = p.get('from'), to = p.get('to'), page = Math.max(1, +p.get('page') || 1);
+    const all = localOrders().concat(((snap && snap.orders) || []).map(overlay));
+    const rows = all.filter((o) => (st === 'all' || o.status === st)
+      && (!qq || [o.code, o.client_name, o.phone].some((v) => String(v || '').toLowerCase().includes(qq)))
+      && (!from || o.day >= from) && (!to || o.day <= to));
+    return { orders: rows.slice((page - 1) * 50, page * 50), total: rows.length, page, pages: Math.ceil(rows.length / 50), offline: true };
+  }
+
+  /* ── Lecture hors ligne ───────────────────────────────────────────── */
+  async function offlineGet(url) {
+    const path = url.split('?')[0];
+    let m;
+    if ((m = path.match(/^\/api\/orders\/(-?\d+)$/))) {
+      const o = findOrder(m[1]);
+      if (o) return o;
+      const c = await get('c:' + url);
+      if (c) return overlay(c.data);
+      throw Object.assign(new Error('Commande non disponible hors ligne'), { offline: true });
+    }
+    if (path === '/api/orders') return listOrders(url);
+    if (path === '/api/clients/search') {
+      const qq = (new URL(url, location.origin).searchParams.get('q') || '').toLowerCase();
+      return ((snap && snap.clients) || []).filter((c) => c.name.toLowerCase().includes(qq) || String(c.phone || '').includes(qq)).slice(0, 10);
+    }
+    if (path === '/api/catalog') return catalog();
+    const c = await get('c:' + url);
+    if (c) return c.data;
+    throw offErr();
+  }
+
+  /* ── Saisie hors ligne : construction des opérations ──────────────── */
+  async function nextCode(day) {
+    const k = day.slice(2).replace(/-/g, '');
+    meta.seq = meta.seq || {};
+    for (const d of Object.keys(meta.seq)) if (d !== k) delete meta.seq[d];
+    meta.seq[k] = (meta.seq[k] || 0) + 1;
+    await set('meta', meta);
+    return 'LP-' + k + '-H' + meta.device + pad(meta.seq[k]);
+  }
+
+  // Mêmes règles que le serveur (src/routes/orders.js, createOrder).
+  function priceOrder(b) {
+    const u = user(), S = settings();
+    if (!String(b.client || '').trim()) throw new Error('Nom du client requis');
+    let items = null, weight = null, price_kg = null, kilo_items = null, subtotal = 0;
+    if (b.type === 'kilo') {
+      weight = Math.round(+b.weight * 100) / 100;
+      if (!(weight > 0) || weight > 1000) throw new Error('Poids invalide');
+      price_kg = u.role === 'caissier' ? +S.kilo_price : Math.round(+b.price_kg || +S.kilo_price);
+      if (!(price_kg > 0)) throw new Error('Tarif au kilo invalide');
+      subtotal = Math.round(weight * price_kg);
+      kilo_items = String(b.kilo_items || '').slice(0, 2000);
+    } else {
+      if (!Array.isArray(b.items) || !b.items.length) throw new Error('Le panier est vide');
+      items = b.items.map((it) => {
+        const c = catalog().find((x) => x.id === +it.id);
+        const qty = Math.floor(+it.qty);
+        if (!c || !(qty > 0) || qty > 1000) throw new Error('Article invalide');
+        const price = b.express && c.price_express > 0 ? c.price_express : c.price;
+        subtotal += price * qty;
+        return { id: c.id, name: c.name, icon: c.icon, price, qty, express: !!b.express };
+      });
+    }
+    let discount = 0, discount_reason = null;
+    if (u.role !== 'caissier' && +b.discount > 0) {
+      const maxPct = +(S.max_discount_percent || 100);
+      discount = Math.max(0, Math.min(Math.round(subtotal * maxPct / 100), Math.round(+b.discount)));
+      if (discount > 0) {
+        discount_reason = String(b.discount_reason || '').trim().slice(0, 200);
+        if (!discount_reason) throw new Error('Motif de la remise obligatoire');
+      }
+    }
+    return { items, weight, price_kg, kilo_items, subtotal, discount, discount_reason, total: subtotal - discount };
+  }
+
+  async function enqueue(op) {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    await withLock('lp-queue', async () => {
+      await reloadQueue();
+      queue.push(op);
+      await set('queue', queue);   // écrit sur l'appareil AVANT de confirmer à l'écran
+    });
+    render();
+  }
+
+  async function offlineOrder(b, forcedId) {
+    const P = perms();
+    if (!P['orders.create']) throw new Error('Accès refusé');
+    const pr = priceOrder(b);
+    const now = new Date(), day = localDay(now), u = user();
+    const id = forcedId || uuid(), code = await nextCode(day), tok = token(), at = now.toISOString();
+    const name = String(b.client).trim().slice(0, 100), phone = String(b.phone || '').trim().slice(0, 40);
+    const payments = [];
+    if (b.payment !== 'Crédit') payments.push({ amount: pr.total, method: b.payment, created_at: at, created_by: u.username, pending: true });
+    else {
+      const ac = Math.max(0, Math.min(pr.total, Math.round(+b.acompte || 0)));
+      if (ac > 0) payments.push({ amount: ac, method: b.acompte_method === 'Mobile Money' ? 'Mobile Money' : 'Espèces', created_at: at, created_by: u.username, pending: true });
+    }
+    const paid = payments.reduce((s, p) => s + p.amount, 0);
+    const view = Object.assign({
+      id: -Date.now(), uuid: id, client_uuid: id, local: true, code, type: b.type === 'kilo' ? 'kilo' : 'article',
+      client_name: name, phone, status: 'depose', payment_mode: b.payment,
+      promise_date: /^\d{4}-\d{2}-\d{2}$/.test(b.promise_date || '') ? b.promise_date : null,
+      day, created_at: at, created_by: u.username, track_token: tok, payments, paid_total: paid,
+      status_history: [{ old_status: null, new_status: 'depose', changed_at: at, changed_by: u.username, note: 'Saisie hors ligne' }]
+    }, pr);
+    view.balance = view.total - paid;
+    await enqueue({ id, kind: 'order', at, by: u.username, body: b, code, track_token: tok, expected_total: pr.total,
+      local_id: view.id, label: code + ' — ' + name, view });
+    return overlay(view);
+  }
+
+  async function offlineOrderOp(kind, rawId, fields, forcedId) {
+    const P = perms();
+    const o = findOrder(rawId);
+    if (!o) throw new Error('Commande non disponible hors ligne');
+    if (kind === 'pay') {
+      if (!P['payments.create']) throw new Error('Accès refusé');
+      const amount = Math.round(+fields.amount);
+      if (!(amount > 0)) throw new Error('Montant invalide');
+      if (!['Espèces', 'Mobile Money'].includes(fields.method)) throw new Error('Mode de règlement invalide');
+      if (o.status === 'annule') throw new Error('Commande annulée');
+      if (o.balance <= 0) throw new Error('Commande déjà intégralement réglée');
+      fields = { amount: Math.min(amount, o.balance), method: fields.method };
+    } else {
+      const st = fields.status, T = { depose: ['traitement'], traitement: ['pret'], pret: ['livre'] };
+      if (st === 'annule') {
+        if (!P['orders.cancel']) throw new Error('Annulation non autorisée pour votre rôle');
+        if (!['depose', 'traitement', 'pret'].includes(o.status)) throw new Error('Impossible d\'annuler une commande ' + o.status);
+      } else {
+        if (!P['orders.status']) throw new Error('Changement de statut non autorisé pour votre rôle');
+        if (!(T[o.status] || []).includes(st)) throw new Error('Transition ' + o.status + ' → ' + st + ' non autorisée');
+        if (st === 'livre' && o.balance > 0 && user().role === 'caissier') throw new Error('Solde impayé : ' + o.balance + ' F. Encaissez avant de livrer.');
+      }
+      fields = { status: st, note: String(fields.note || '').slice(0, 300) || null };
+    }
+    const ref = o.local ? { order_uuid: o.uuid } : { order_id: o.id, order_uuid: o.client_uuid || undefined };
+    await enqueue(Object.assign({ id: forcedId || uuid(), kind, at: new Date().toISOString(), by: user().username,
+      label: o.code + (kind === 'pay' ? ' — encaissement ' + fields.amount + ' F' : ' — ' + fields.status) }, ref, fields));
+    return findOrder(o.id);
+  }
+
+  /* ── Point d'entrée de toutes les requêtes de l'appli ─────────────── */
+  async function call(url, opts, raw) {
+    await ready;
+    const method = String((opts && opts.method) || 'GET').toUpperCase();
+    if (/^\/api\/(login|logout|password|version)\b/.test(url)) {
+      try { return await raw(url, opts); }
+      catch (e) {
+        if (isNetErr(e) && /login/.test(url)) throw new Error('Pas de connexion Internet : se connecter demande Internet. Pendant une coupure, gardez la caisse connectée (ne vous déconnectez pas).');
+        throw e;
+      }
+    }
+
+    // Commande créée hors ligne puis envoyée : son numéro local renvoie vers le vrai.
+    const lm = url.match(/^\/api\/orders\/(-\d+)(\/.*)?$/);
+    if (lm && idmap[lm[1]]) url = '/api/orders/' + idmap[lm[1]] + (lm[2] || '');
+    const isLocal = /^\/api\/orders\/-\d+/.test(url);
+
+    if (method === 'GET') {
+      if (isLocal) return offlineGet(url);
+      if (!online) return offlineGet(url);
+      let data;
+      try {
+        data = await timed(raw, url, opts, 12000);
+      } catch (e) {
+        if (!isNetErr(e)) throw e;
+        setOnline(false);
+        return offlineGet(url);
+      }
+      setOnline(true);
+      if (url === '/api/bootstrap') onBootstrap(data, raw);
+      cachePut(url, data);
+      const path = url.split('?')[0];
+      if (/^\/api\/orders\/\d+$/.test(path)) return overlay(data);
+      if (path === '/api/orders' && data && data.orders) {
+        data.orders = data.orders.map(overlay);
+        const p = new URL(url, location.origin).searchParams;
+        if ((+p.get('page') || 1) === 1 && !p.get('from') && !p.get('to')) {
+          const st = p.get('status') || 'all', qq = (p.get('q') || '').toLowerCase();
+          const mine = localOrders().filter((o) => (st === 'all' || o.status === st)
+            && (!qq || [o.code, o.client_name, o.phone].some((v) => String(v || '').toLowerCase().includes(qq))));
+          data.orders = mine.concat(data.orders);
+        }
+      }
+      return data;
+    }
+
+    // Écritures : création de commande, encaissement, changement d'étape.
+    let kind = null, m, body = {};
+    try { body = opts.body ? JSON.parse(opts.body) : {}; } catch (_) { body = {}; }
+    delete body.client_uuid;
+    if (method === 'POST' && url === '/api/orders') kind = 'order';
+    else if (method === 'POST' && (m = url.match(/^\/api\/orders\/(-?\d+)\/pay$/))) kind = 'pay';
+    else if (method === 'PUT' && (m = url.match(/^\/api\/orders\/(-?\d+)\/status$/))) kind = 'status';
+
+    if (!kind) {
+      if (isLocal) throw new Error('Cette commande n\'est pas encore envoyée au serveur : réessayez après la synchronisation.');
+      try { const r = await raw(url, opts); setOnline(true); return r; }
+      catch (e) { if (isNetErr(e)) { setOnline(false); throw offErr(); } throw e; }
+    }
+
+    const doOffline = () => kind === 'order' ? offlineOrder(body) : offlineOrderOp(kind, m[1], body);
+    // Saisies déjà en attente : la nouvelle passe derrière elles, pour garder l'ordre.
+    if (isLocal || queue.length || !online) {
+      const r = await doOffline();
+      sync();
+      return r;
+    }
+    if (kind === 'order') body.client_uuid = body.client_uuid || uuid();
+    else body.client_uuid = uuid();
+    try {
+      const r = await timed(raw, url, Object.assign({}, opts, { body: JSON.stringify(body) }), 15000);
+      setOnline(true);
+      return overlay(r);
+    } catch (e) {
+      if (!isNetErr(e)) throw e;
+      setOnline(false);
+      // Réponse perdue : la saisie part dans la file avec le même identifiant
+      // (si le serveur l'avait déjà reçue, la synchronisation la retrouve).
+      const sentId = body.client_uuid;
+      delete body.client_uuid;
+      return kind === 'order' ? offlineOrder(body, sentId) : offlineOrderOp(kind, m[1], body, sentId);
+    }
+  }
+
+  async function onBootstrap(data, raw) {
+    if (!data || !data.user) return;
+    if (meta.userId && meta.userId !== data.user.id) await clearReadCache();
+    meta.userId = data.user.id;
+    await set('meta', meta).catch(() => {});
+    authNeeded = false;
+    setTimeout(() => { refreshSnapshot(raw); sync(); render(); cacheShell(); }, 0);
+  }
+
+  /* ── Synchronisation ──────────────────────────────────────────────── */
+  let RAW = null;
+  async function sync() {
+    await ready;
+    const raw = RAW || (typeof window.__rawApi === 'function' ? window.__rawApi : null);
+    if (!raw || syncing || !queue.length) return;
+    syncing = true; render();
+    const sent = [], notes = [], failed = [];
+    try {
+      await withLock('lp-sync', async () => {
+        await reloadQueue();
+        while (queue.length) {
+          const batch = queue.slice(0, 10);
+          let res;
+          try {
+            res = await timed(raw, '/api/offline/sync', { method: 'POST',
+              body: JSON.stringify({ ops: batch.map((op) => Object.assign({}, op, { view: undefined })) }) }, 30000);
+          } catch (e) {
+            if (e.status === 401) authNeeded = true;
+            else if (isNetErr(e)) setOnline(false);
+            return;
+          }
+          setOnline(true); authNeeded = false;
+          let stop = false, removed = 0;
+          await withLock('lp-queue', async () => {
+            await reloadQueue();
+            for (const r of res.results || []) {
+              const op = queue.find((o) => o.id === r.id);
+              if (!op) continue;
+              if (r.retry) { stop = true; break; }
+              queue = queue.filter((o) => o !== op); removed++;
+              if (r.ok) {
+                sent.push(op);
+                if (op.kind === 'order') {
+                  idmap[op.local_id] = r.order_id;
+                  if (r.code !== op.code) notes.push(`La commande ${op.code} a le numéro ${r.code}`);
+                }
+                (r.warnings || []).forEach((w) => notes.push(`${op.label} : ${w}`));
+              } else {
+                const c = { op: Object.assign({}, op, { view: undefined }), error: r.error, at: new Date().toISOString() };
+                conflicts.push(c); failed.push(c);
+              }
+            }
+            await set('queue', queue); await set('conflicts', conflicts); await set('idmap', idmap);
+          });
+          if (stop || !removed) return;
+        }
+      });
+    } finally {
+      syncing = false;
+      render();
+    }
+    if (sent.length || failed.length) {
+      refreshSnapshot(raw);
+      lastNotice = { at: new Date().toISOString(), sent: sent.length, notes, failed: failed.length };
+      if (notes.length || failed.length) showPanel();
+      else toastMsg(sent.length + ' opération' + (sent.length > 1 ? 's envoyées' : ' envoyée') + ' au serveur', 'ok');
+      refreshPage();
+    }
+  }
+
+  // Après l'envoi, une commande locale à l'écran est remplacée par la vraie.
+  function refreshPage() {
+    try {
+      const cp = typeof currentPage !== 'undefined' ? currentPage : null;
+      if (cp === 'orders') window.loadOrders();
+      if (cp === 'dashboard') window.loadDashboard();
+    } catch (_) { /* rien */ }
+  }
+
+  /* ── Indicateur et panneau ────────────────────────────────────────── */
+  function render() {
+    const bar = document.querySelector('#topbar .actions');
+    if (!bar) return;
+    let pill = document.getElementById('net-pill');
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.id = 'net-pill'; pill.type = 'button'; pill.className = 'net-pill';
+      pill.onclick = showPanel;
+      bar.insertBefore(pill, bar.firstChild);
+    }
+    const n = queue.length, k = conflicts.length;
+    let txt = '', cls = '';
+    if (!online) { txt = 'Hors ligne'; cls = 'off'; }
+    else if (authNeeded && n) { txt = 'Reconnexion requise'; cls = 'off'; }
+    else if (syncing) { txt = 'Envoi…'; cls = 'sync'; }
+    else if (n) { txt = 'En attente'; cls = 'sync'; }
+    if (n) txt += ' · ' + n;
+    if (k) { txt = (txt ? txt + ' · ' : '') + k + ' à vérifier'; cls = cls || 'warn'; }
+    pill.hidden = !txt;
+    pill.className = 'net-pill ' + cls;
+    pill.innerHTML = '<i></i><span>' + txt + '</span>';
+    pill.title = !online ? 'Pas de connexion Internet. Les saisies sont gardées sur cet appareil.' : 'Saisies hors ligne';
+    document.documentElement.classList.toggle('is-offline', !online);
+  }
+
+  const h = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const when = (iso) => new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function showPanel() {
+    if (typeof window.showModal !== 'function') return;
+    let b = '<h3>Connexion et saisies hors ligne</h3>';
+    b += '<p class="off-state">' + (online ? (authNeeded && queue.length ? '⚠️ Session expirée : reconnectez-vous pour envoyer les saisies.' : '✅ Connecté au serveur.') : '📴 Pas de connexion Internet. La caisse continue : commandes, encaissements et étapes sont gardés sur cet appareil.') + '</p>';
+    if (snap) b += '<p class="muted off-small">Données des commandes à jour du ' + h(when(snap.at)) + '.</p>';
+    if (lastNotice && (lastNotice.notes.length || lastNotice.failed)) {
+      b += '<div class="off-box ok"><b>Dernier envoi (' + h(when(lastNotice.at)) + ') : ' + lastNotice.sent + ' opération(s) enregistrée(s).</b>' +
+        (lastNotice.notes.length ? '<ul>' + lastNotice.notes.map((n) => '<li>' + h(n) + '</li>').join('') + '</ul>' : '') + '</div>';
+    }
+    b += '<h4>En attente d\'envoi (' + queue.length + ')</h4>';
+    b += queue.length ? '<ul class="off-list">' + queue.map((op) => '<li><span>' + h(op.label) + '</span><small>' + h(when(op.at)) + '</small></li>').join('') + '</ul>' : '<p class="muted">Rien en attente.</p>';
+    if (conflicts.length) {
+      b += '<h4>À vérifier (' + conflicts.length + ')</h4><p class="muted off-small">Ces saisies ont été refusées par le serveur. Corrigez à la main si besoin (rendre la monnaie, refaire l\'opération), puis marquez-les comme vérifiées.</p>';
+      b += '<ul class="off-list">' + conflicts.map((c, i) => '<li class="err"><span>' + h(c.op.label) + '<br><small>' + h(c.error) + '</small></span><button class="btn-o btn-sm" onclick="LPOFF.dismiss(' + i + ')">Vérifié</button></li>').join('') + '</ul>';
+    }
+    b += '<div class="actions"><button class="btn-o" onclick="closeModal()">Fermer</button>' +
+      (queue.length ? (authNeeded ? '<button class="btn" onclick="location.reload()">Se reconnecter</button>' : '<button class="btn" onclick="LPOFF.sync().then(()=>{closeModal()})">Envoyer maintenant</button>') : '') + '</div>';
+    window.showModal(b);
+  }
+  async function dismiss(i) {
+    await withLock('lp-queue', async () => {
+      await reloadQueue();
+      conflicts.splice(i, 1);
+      await set('conflicts', conflicts);
+    });
+    render(); showPanel();
+  }
+
+  async function beforeLogout() {
+    await ready;
+    if (queue.length && !confirm(queue.length + ' saisie(s) hors ligne ne sont pas encore envoyées. Elles restent sur cet appareil et partiront à la prochaine connexion.\n\nSe déconnecter quand même ?')) return false;
+    await clearReadCache();
+    meta.userId = null; await set('meta', meta).catch(() => {});
+    return true;
+  }
+
+  /* ── Démarrage sans Internet : copie locale de l'application ─────── */
+  async function cacheShell() {
+    if (!('caches' in window) || !window.APP_VERSION) return;
+    try {
+      if (meta.shell === window.APP_VERSION && await caches.has('lp-shell')) return;
+      await caches.delete('lp-shell');
+      const c = await caches.open('lp-shell');
+      const urls = ['/', '/manifest.json', '/fonts/jakarta.woff2', '/icons/icon-192.png'];
+      document.querySelectorAll('script[src^="/"]').forEach((s) => urls.push(s.getAttribute('src')));
+      document.querySelectorAll('link[rel="stylesheet"][href^="/"]').forEach((l) => urls.push(l.getAttribute('href')));
+      await c.addAll(urls);
+      meta.shell = window.APP_VERSION;
+      await set('meta', meta);
+    } catch (_) { /* hors ligne au chargement : on réessaiera */ }
+  }
+
+  /* ── Événements ───────────────────────────────────────────────────── */
+  window.addEventListener('online', () => sync());
+  window.addEventListener('offline', () => setOnline(false));
+  // Hors ligne ou saisies en attente : on vérifie le retour du réseau toutes les 20 s.
+  setInterval(async () => {
+    await ready;
+    if (syncing) return;
+    if (queue.length && online) return sync();
+    if (!online) {
+      try { await fetch('/api/version', { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(); }); setOnline(true); } catch (_) { /* toujours hors ligne */ }
+    }
+  }, 20000);
+  // Copie des commandes en cours rafraîchie toutes les 5 minutes.
+  setInterval(() => { if (online && RAW) refreshSnapshot(RAW); }, 5 * 60e3);
+  document.addEventListener('DOMContentLoaded', () => ready.then(render));
+  ready.then(render);
+
+  window.LPOFF = {
+    call(url, opts, raw) { RAW = RAW || raw; return call(url, opts || {}, raw); },
+    sync, dismiss, beforeLogout, showPanel,
+    state: () => ({ online, queue: queue.length, conflicts: conflicts.length, syncing, authNeeded, snapAt: snap && snap.at, shell: meta.shell })
+  };
+})();
