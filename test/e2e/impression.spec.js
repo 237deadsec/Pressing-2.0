@@ -48,7 +48,7 @@ test('bon de dépôt : A5 portrait par défaut, puis A5 paysage à la demande', 
   await expect(sheet(page)).toContainText(o.code);
   await expect(sheet(page)).toContainText('BON DE DÉPÔT');
   await expect(sheet(page)).toContainText('Reste à payer');
-  await expect(page.locator('#pd-fmt option')).toHaveText(['A5 (demi-A4)', 'A4', 'Ticket 80 mm']);
+  await expect(page.locator('#pd-fmt option')).toHaveText(['A5 (demi-A4)', 'A4 complet', 'Ticket 80 mm']);
 
   await modal(page).getByRole('button', { name: /Imprimer/ }).click();
   let p = await printed(page);

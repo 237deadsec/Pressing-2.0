@@ -114,7 +114,7 @@ async function bootstrap(silent) {
         renderCart();
         // Raccourcis de l'appli installée (manifest) : /?page=neworder
         const want = new URLSearchParams(location.search).get("page");
-        nav(want && pageAllowed(want) ? want : "dashboard")
+        nav(want && pageAllowed(want) ? want : homePage())
     } catch (t) {
         // Premier chargement sans session : on montre le formulaire, sans message d'erreur.
         silent || toast(t.message, "err")
@@ -138,7 +138,7 @@ let PAGES = [{
     icon: "home",
     group: "Comptoir",
     label: "Tableau de bord",
-    perm: null
+    perm: "stats.view"
 }, {
     id: "neworder",
     icon: "plus-square",
@@ -265,6 +265,9 @@ const icon = (n, cls = "svg-i") => ICONS[n] ? `<svg class="${cls}" viewBox="0 0 
 
 // Les pages sans groupe (ajoutées plus tard) vont dans « Finances ».
 const NAV_GROUPS = ["Comptoir", "Finances", "Administration"];
+// Page d'accueil : le tableau de bord si le rôle peut le voir, sinon la
+// première page permise (la caisse arrive sur « Nouvelle commande »).
+const homePage = () => (PAGES.find(p => p.perm === null || hasPerm(p.perm)) || PAGES[1]).id;
 const pageAllowed = id => PAGES.some(p => p.id === id && (p.perm === null || hasPerm(p.perm)));
 
 function buildNav() {
@@ -692,6 +695,7 @@ function showReceipt(t, e, opts) {
     const L = PRINT.layoutOf(S);
     PRINT.openDialog({
         kind: isBon ? "bon" : "facture",
+        S,
         heading: isBon ? "🧾 Bon de dépôt " + t.code : "🧾 Facture " + (t.invoice_no || t.code),
         duplicata: !!opts.duplicata,
         extraActions: wa,
@@ -1407,7 +1411,7 @@ async function loadUsers() {
 
 function showUserModal(t) {
     var e = !!t;
-    showModal(`<h3>${e?"Modifier":"Nouvel"} utilisateur</h3>\n    ${e?"":'<div class="form-group"><label>Identifiant</label><input id="u-login"></div>'}\n    <div class="form-group"><label>Nom</label><input id="u-name" value="${esc(t?.name||"")}"></div>\n    <div class="form-group"><label>Rôle</label><select id="u-role">\n      <option ${"caissier"===t?.role?"selected":""}>caissier</option>\n      <option ${"superviseur"===t?.role?"selected":""}>superviseur</option>\n      <option ${"gerant"===t?.role?"selected":""}>gerant</option></select></div>\n    <div class="form-group"><label>${e?"Nouveau mot de passe (vide = inchangé)":"Mot de passe"}</label><input id="u-pwd" type="password"></div>\n    ${e?`<div class="form-group"><label><input type="checkbox" id="u-active" ${t.active?"checked":""}> Actif</label></div>`:""} \n    <div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>\n    <button class="btn" onclick="saveUser(${t?.id||0})">Enregistrer</button></div>`)
+    showModal(`<h3>${e?"Modifier":"Nouvel"} utilisateur</h3>\n    ${e?"":'<div class="form-group"><label>Identifiant</label><input id="u-login"></div>'}\n    <div class="form-group"><label>Nom</label><input id="u-name" value="${esc(t?.name||"")}"></div>\n    <div class="form-group"><label>Rôle</label><select id="u-role">\n      <option ${"caissier"===t?.role?"selected":""}>caissier</option>\n      <option ${"superviseur"===t?.role?"selected":""}>superviseur</option>\n      <option ${"gerant"===t?.role?"selected":""}>gerant</option></select></div>\n    <p style="font-size:.8rem;color:var(--ink-2);margin:-4px 0 12px">Ce que chaque rôle peut voir (tableau de bord, rapports…) se règle dans le tableau « Permissions par rôle » sous la liste des utilisateurs.</p>\n    <div class="form-group"><label>${e?"Nouveau mot de passe (vide = inchangé)":"Mot de passe"}</label><input id="u-pwd" type="password"></div>\n    ${e?`<div class="form-group"><label><input type="checkbox" id="u-active" ${t.active?"checked":""}> Actif</label></div>`:""} \n    <div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>\n    <button class="btn" onclick="saveUser(${t?.id||0})">Enregistrer</button></div>`)
 }
 
 function editUser(i) {
@@ -1445,13 +1449,32 @@ const PERM_LABELS = {
   'clients.view': 'Voir clients', 'clients.create': 'Créer client', 'clients.edit': 'Éditer client',
   'catalog.view': 'Voir catalogue', 'catalog.manage': 'Gérer catalogue',
   'subscriptions.view': 'Voir abonnements', 'subscriptions.manage': 'Gérer abonnements', 'subscriptions.use': 'Utiliser abonnement',
-  'stats.view': 'Voir statistiques', 'reports.view': 'Voir rapports', 'reports.export': 'Exporter rapports',
+  'stats.view': 'Voir le tableau de bord (chiffres du jour)', 'reports.view': 'Voir rapports', 'reports.export': 'Exporter rapports',
   'creances.view': 'Voir créances', 'settings.manage': 'Gérer paramètres',
   'users.manage': 'Gérer utilisateurs', 'activity.view': 'Voir journal', 'backup.create': 'Sauvegardes',
   'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense'
 };
 
 let PERMS_DATA = null;
+
+// Applique de nouveaux droits sans recharger la page (menu, accueil).
+function applyPerms(p) {
+  PERMS = p || {};
+  buildNav();
+  if (currentPage && currentPage !== 'order-detail' && !pageAllowed(currentPage)) nav(homePage());
+}
+
+// Un compte déjà connecté (la caisse) reçoit les droits modifiés par le gérant
+// sans se reconnecter : on les relit au retour sur l'onglet et chaque minute.
+async function refreshMyPerms() {
+  if (!U || document.hidden) return;
+  try {
+    const r = await api('/api/permissions/me');
+    if (JSON.stringify(r.permissions) !== JSON.stringify(PERMS)) applyPerms(r.permissions);
+  } catch (e) { /* hors ligne ou session expirée : on réessaiera */ }
+}
+document.addEventListener('visibilitychange', refreshMyPerms);
+setInterval(refreshMyPerms, 60000);
 
 async function loadPermissionsAdmin() {
   try {
@@ -1473,7 +1496,7 @@ function renderPermissionsTable() {
     const mod = k.split('.')[0];
     if (mod !== lastMod) {
       lastMod = mod;
-      h += '<tr><td colspan="' + (roles.length + 2) + '" style="font-weight:700;padding-top:16px;color:var(--ink)">' + esc(({orders:'Commandes',payments:'Encaissements',clients:'Clients',creances:'Créances',catalog:'Catalogue',subscriptions:'Abonnements',reports:'Rapports',settings:'Paramètres',users:'Utilisateurs',activity:'Journal',expenses:'Dépenses',cash:'Caisse',invoices:'Factures'})[mod] || mod.charAt(0).toUpperCase() + mod.slice(1)) + '</td></tr>';
+      h += '<tr><td colspan="' + (roles.length + 2) + '" style="font-weight:700;padding-top:16px;color:var(--ink)">' + esc(({stats:'Tableau de bord',orders:'Commandes',payments:'Encaissements',clients:'Clients',creances:'Créances',catalog:'Catalogue',subscriptions:'Abonnements',reports:'Rapports',settings:'Paramètres',users:'Utilisateurs',activity:'Journal',expenses:'Dépenses',cash:'Caisse',invoices:'Factures'})[mod] || mod.charAt(0).toUpperCase() + mod.slice(1)) + '</td></tr>';
     }
     h += '<tr><td style="padding-left:1.5rem">' + esc(PERM_LABELS[k] || k) + '</td>';
     roles.forEach(r => {
@@ -1484,6 +1507,9 @@ function renderPermissionsTable() {
   });
   h += '</tbody></table>';
   $('perms-table-wrap').innerHTML = h;
+  // Enregistrement à chaque case cochée : avant, il fallait penser à cliquer
+  // sur « Enregistrer » en haut du tableau, sinon rien n'était gardé.
+  $('perms-table-wrap').onchange = (e) => { if (e.target.matches('input[type=checkbox]')) savePermissions(); };
 }
 
 async function savePermissions() {
@@ -1495,9 +1521,9 @@ async function savePermissions() {
   });
   try {
     const res = await api('/api/permissions', { method: 'PUT', body: JSON.stringify(custom) });
-    PERMS = res.permissions[U.role] || {};
-    toast('Permissions enregistrées', 'ok');
-    buildNav();
+    PERMS_DATA.permissions = res.permissions;
+    applyPerms(res.permissions[U.role] || {});
+    toast('Accès enregistrés. Les autres comptes les reçoivent sous une minute.', 'ok');
   } catch(e) { toast(e.message, 'err'); }
 }
 
@@ -1960,6 +1986,7 @@ async function showRecapDialog(clientId, from, to) {
         const data = await api(`/api/clients/${+clientId}/statement?` + new URLSearchParams({ from: from || "", to: to || "" }));
         PRINT.openDialog({
             kind: "recap",
+            S,
             heading: "🖨️ Récapitulatif — " + data.client.name,
             intro: `<div class="flex gap-8 items-center" style="flex-wrap:wrap;margin-bottom:12px;font-size:.85rem">
                 Du <input type="date" id="rc-from" value="${esc(from || "")}"> au <input type="date" id="rc-to" value="${esc(to || "")}">
@@ -2105,20 +2132,10 @@ document.addEventListener("keydown", t => {
     "Escape" === t.key && closeModal()
 });
 
-/* ══════ P3.5 : Ripple effect on .btn clicks ═══════════════════ */
-document.addEventListener("click", function(e) {
-    const btn = e.target.closest(".btn");
-    if (!btn) return;
-    const r = document.createElement("span");
-    r.className = "ripple";
-    const rect = btn.getBoundingClientRect();
-    const sz = Math.max(rect.width, rect.height);
-    r.style.width = r.style.height = sz + "px";
-    r.style.left = (e.clientX - rect.left - sz / 2) + "px";
-    r.style.top = (e.clientY - rect.top - sz / 2) + "px";
-    btn.appendChild(r);
-    r.addEventListener("animationend", () => r.remove(), { once: true });
-});
+/* P3.5 (ripple) supprimé : la refonte (#16) avait retiré le CSS .ripple, donc
+   le <span> ajouté à chaque clic n'était jamais animé ni retiré et, dans un
+   bouton inline-flex, prenait sa largeur/hauteur : le bouton grossissait à
+   chaque clic. Le retour visuel au clic est assuré par :active (app.css). */
 
 
 /* ══════ ESPACE CLIENT : lien personnel (WhatsApp) ═══════════════════

@@ -24,7 +24,7 @@
   const PAPER = { A4: [210, 297], A5: [148, 210], T80: [80, 200] };
   const ORIENTATIONS = { A4: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
   const FORMATS = { bon: ['A5', 'A4', 'T80'], facture: ['A4', 'A5', 'T80'], recap: ['A4'], test: ['A4', 'A5', 'T80'] };
-  const FORMAT_LABEL = { A4: 'A4', A5: 'A5 (demi-A4)', T80: 'Ticket 80 mm' };
+  const FORMAT_LABEL = { A4: 'A4 complet', A5: 'A5 (demi-A4)', T80: 'Ticket 80 mm' };
   const MM_PX = 96 / 25.4;
   // Ticket : largeur imprimable usuelle 72 mm sur un rouleau de 80 mm.
   const TICKET_SIDE_MM = 4;
@@ -194,7 +194,14 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
 .narrow .code-box{padding:1.8mm 3mm}.narrow .code-box .code{font-size:1.6em}
 .narrow .items,.narrow .sum,.narrow .cards,.narrow .code-box{margin-top:3mm}
 .narrow .sum{flex-direction:column-reverse;gap:2mm}.narrow .totals{width:100%}
-.narrow .sign{margin-top:5mm}.narrow .sign div{padding-top:10mm}.narrow .foot{margin-top:3.5mm}
+.narrow .sign{margin-top:3mm}.narrow .sign div{padding-top:8mm}.narrow .foot{margin-top:2.5mm;padding-top:1.5mm}
+/* Demi-A4 (papier de l'Epson) : lignes serrées pour qu'une commande courante
+   tienne sur une seule demi-feuille ; au-delà, l'aperçu propose l'A4 complet. */
+.narrow{line-height:1.25}.narrow .head{padding-bottom:2mm}
+.narrow .items thead th{padding:1mm 1.2mm}.narrow .items tbody td{padding:.75mm 1.2mm}
+.narrow .totals td{padding:.5mm 1.5mm}.narrow .totals .grand td{padding:1.2mm 2mm}
+.narrow .code-box{margin-top:2.5mm}.narrow .cards{margin-top:2.5mm}.narrow .items,.narrow .sum{margin-top:2.5mm}
+.narrow .card .val{margin-top:.4mm}.narrow .shop-lines{margin-top:.6mm}
 /* A5 paysage : deux colonnes */
 .cols{display:flex;gap:6mm;align-items:flex-start}.cols>div{flex:1 1 50%;min-width:0}
 .compact{line-height:1.25}.compact .head{padding-bottom:2mm}.compact .cards,.compact .code-box,.compact .items,.compact .sum{margin-top:2.5mm}
@@ -533,6 +540,26 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
     fr.addEventListener('load', fit);
   }
 
+  /* Nombre de pages du document affiché dans l'aperçu (1 pour un ticket). */
+  function measurePages(container) {
+    const box = container && container.querySelector('.print-preview');
+    if (!box || box.dataset.format === 'T80') return Promise.resolve(1);
+    const fr = box.querySelector('iframe');
+    const [, hh] = pageSize(box.dataset.format, box.dataset.orientation);
+    const count = () => {
+      try {
+        const d = fr.contentDocument;
+        const ready = d.fonts && d.fonts.load ? d.fonts.load('700 10pt Jakarta').then(() => d.fonts.ready).catch(() => {}) : Promise.resolve();
+        return ready.then(() => Math.max(1, Math.ceil((d.body.scrollHeight - 2) / (hh * MM_PX))));
+      } catch (e) { return 1; }
+    };
+    return new Promise((ok) => {
+      const d = fr.contentDocument;
+      if (d && d.readyState === 'complete' && d.body && d.body.childElementCount) ok(count());
+      else fr.addEventListener('load', () => ok(count()), { once: true });
+    });
+  }
+
   function paperHint(doc) {
     if (doc.fmt === 'T80') {
       return 'Ticket 80 mm (imprimante thermique) : choisissez l\'imprimante ticket, papier 80 mm (« Roll paper 80 »), ' +
@@ -546,10 +573,13 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
 
   /* ── Fenêtre d'impression (aperçu + choix du format) ─────────────── */
   function openDialog(cfg) {
-    const S = global.S || {};
+    // app.js déclare S avec « let » : il n'est pas sur window. Sans cfg.S, le
+    // format choisi dans la page Impression était ignoré (facture toujours en A4).
+    const S = cfg.S || global.S || {};
     const kinds = FORMATS[cfg.kind];
     const start = resolveFormat(cfg.kind, S, cfg.fmt, cfg.orient);
-    const state = { fmt: start.fmt, orient: start.orient, duplicata: !!cfg.duplicata };
+    // manual : l'utilisateur a choisi le format lui-même (on ne le change plus).
+    const state = { fmt: start.fmt, orient: start.orient, duplicata: !!cfg.duplicata, manual: !!cfg.fmt, auto: '' };
     const opt = (v, l, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`;
     let html = `<h3>${h(cfg.heading)}</h3>` + (cfg.intro || '');
     if (kinds.length > 1 || cfg.kind === 'facture') {
@@ -559,7 +589,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
       if (cfg.kind === 'facture') html += `<label style="font-size:.85rem;display:flex;gap:6px;align-items:center"><input type="checkbox" id="pd-dup" style="width:auto"${state.duplicata ? ' checked' : ''}> Mention DUPLICATA</label>`;
       html += '</div>';
     }
-    html += '<div id="pd-preview" style="max-height:62vh;overflow:auto;padding:4px 0 12px"></div><p id="pd-hint" style="font-size:.78rem;color:var(--ink-3,var(--txt2));margin-top:8px;line-height:1.45"></p>';
+    html += '<div id="pd-preview" style="max-height:62vh;overflow:auto;padding:4px 0 12px"></div><p id="pd-fit" role="status" style="display:none;font-size:.85rem;line-height:1.45;margin:4px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-soft,#fff4d6);color:var(--ink,#111)"></p><p id="pd-hint" style="font-size:.78rem;color:var(--ink-3,var(--txt2));margin-top:8px;line-height:1.45"></p>';
     html += `<div class="actions"><button class="btn-o" onclick="closeModal()">Fermer</button>${cfg.extraActions || ''}` +
       '<button class="btn" id="pd-print"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Imprimer</button></div>';
     global.showModal(html);
@@ -580,13 +610,40 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
       box.innerHTML = previewHTML(doc, width);
       fitPreview(box);
       $('pd-hint').innerHTML = paperHint(doc);
+      fitted = checkFit(box, doc);
     };
-    if ($('pd-fmt')) $('pd-fmt').onchange = (e) => { state.fmt = e.target.value; render(); };
+    /* Le papier de l'Epson est un demi-A4 (A5). Quand il y a trop d'articles
+       pour tenir sur un demi-A4, on passe d'office en A4 complet (si
+       l'utilisateur n'a pas choisi lui-même) et on le dit. Il peut revenir au
+       demi-A4 : le document s'imprime alors sur plusieurs demi-feuilles. */
+    let fitted = Promise.resolve();
+    const checkFit = (box, d) => measurePages(box).then((pages) => {
+      if (d !== doc) return;                        // un autre rendu a pris la place
+      const note = $('pd-fit');
+      if (!note) return;
+      if (d.fmt === 'A5' && pages > 1 && !state.manual && FORMATS[cfg.kind].includes('A4')) {
+        state.fmt = 'A4'; state.orient = 'portrait';
+        state.auto = `Trop d'articles pour un demi-A4 (il faudrait ${pages} demi-feuilles) : <b>A4 complet</b> choisi automatiquement. ` +
+          'Vous pouvez revenir au demi-A4 avec la liste « Format ».';
+        if ($('pd-fmt')) $('pd-fmt').value = 'A4';
+        render();
+        return fitted;
+      }
+      let msg = '';
+      if (d.fmt === 'A4' && state.auto) msg = state.auto;
+      else if (pages > 1) msg = `Ce document tient sur <b>${pages} feuilles ${h(FORMAT_LABEL[d.fmt])}</b>.` +
+        (d.fmt === 'A5' && FORMATS[cfg.kind].includes('A4') ? ' Choisissez « A4 complet » pour tout avoir sur une seule feuille.' : '');
+      note.innerHTML = msg;
+      note.style.display = msg ? '' : 'none';
+      if (box.querySelector('.print-preview')) box.querySelector('.print-preview').dataset.pages = String(pages);
+    });
+    if ($('pd-fmt')) $('pd-fmt').onchange = (e) => { state.fmt = e.target.value; state.manual = true; render(); };
     if ($('pd-orient')) $('pd-orient').onchange = (e) => { state.orient = e.target.value; render(); };
     if ($('pd-dup')) $('pd-dup').onchange = (e) => { state.duplicata = e.target.checked; render(); };
     $('pd-print').onclick = () => print(doc);
     render();
-    if (cfg.autoPrint) print(doc);
+    // Impression automatique : après le choix du format (demi-A4 ou A4).
+    if (cfg.autoPrint) fitted.then(() => print(doc));
     return { get doc() { return doc; } };
   }
 
@@ -619,7 +676,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
     PAPER, ORIENTATIONS, FORMATS, FORMAT_LABEL, DEFAULT_LAYOUT,
     layoutOf, resolveFormat, pageSize, amountInWords,
     bon, facture, recap, testPage,
-    print, previewHTML, fitPreview, paperHint, openDialog,
+    print, previewHTML, fitPreview, measurePages, paperHint, openDialog,
     sampleOrder, sampleRecap,
     last: null,
   };
