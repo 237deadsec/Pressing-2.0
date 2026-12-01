@@ -2,7 +2,7 @@
 
 Mise à jour du 29/11/2026. Elle part du [rapport complet](docs/RAPPORT_COMPLET_2026-11-29.md) fourni par Obam et le confronte au code de `main` et à la production. Quand les deux divergent, c'est le code qui fait foi.
 
-Légende : ✅ fait et vérifié · 🟡 partiel · ❌ à faire · ⛔ déconseillé · ❓ décision d'Obam attendue
+Légende : ✅ fait et vérifié · 🟡 partiel · ❌ à faire · ⛔ déconseillé · ⏸️ en attente · ❓ décision d'Obam attendue
 
 ## 1. Ce que le rapport donne pour « à faire » mais qui est déjà fait
 
@@ -34,14 +34,15 @@ Le **schéma (section 4)** et les **constantes (9.2)** ne correspondent pas à l
 | Bug | État |
 |---|---|
 | Le **journal d'activité restait toujours vide** : la page cherchait un élément inexistant et lisait mal la réponse de l'API. Le test passait par erreur (il trouvait le mot « commande » dans les options du filtre). | ✅ corrigé avec cette mise à jour, test renforcé |
-| Les **encaissements des rapports** sont comptés selon la date de la *commande*, pas la date du *paiement*. Un solde payé aujourd'hui pour une commande du mois dernier n'apparaît pas dans les encaissements du jour. | ❌ voir P4.0 |
+| Les **encaissements des rapports** étaient comptés selon la date de la *commande*, pas la date du *paiement*. Un solde payé aujourd'hui pour une commande du mois dernier n'apparaissait pas dans les encaissements du jour. | ✅ corrigé avec P4.0 (date du paiement, heure de Kribi) |
+| **Annuler une commande déjà payée ne prévoit aucun remboursement** : le paiement reste enregistré. La caisse du jour signale ces paiements pour qu'on vérifie à la main. | ❌ à décider (voir P4.9) |
 | Test e2e « clients » instable (la fiche disparaît après « Modifier »). | 🟡 corrigé dans la PR #9, pas encore fusionnée |
 
 ## 4. Décisions qui reviennent à Obam
 
 | # | Question | Pourquoi ça bloque |
 |---|---|---|
-| ❓ D1 | **Vercel ou QNAP ?** Le rapport met le déploiement QNAP (P5.2, P3.11) en P0. Le 27/11, la décision a été de rester sur Vercel. | Tant que ce n'est pas tranché, P3.11/P5.2 restent en attente. Le QNAP apporte le fonctionnement sans internet, mais aussi un serveur à maintenir, des sauvegardes hors site à organiser et un accès à distance à sécuriser. |
+| ✅ D1 | **Vercel ou QNAP ?** Décidé le 29/11 : on reste sur Vercel + Supabase pour le moment. P3.11 et P5.2 sont mis en attente. | — |
 | ❓ D2 | **Sauvegarde automatique (P5.3)** : où stocker les copies ? | Aujourd'hui il n'y a que l'export manuel (`/api/backup`) et les copies faites à la main dans le dossier du projet. Proposition la plus simple : une tâche GitHub Actions quotidienne qui fait un `pg_dump` et le garde 30 jours, avec `DATABASE_URL` en secret GitHub. Il faut l'accord d'Obam pour mettre ce secret. |
 
 ## 5. Feuille de route révisée
@@ -53,7 +54,7 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 | # | Élément | État | Commentaire |
 |---|---|---|---|
 | P5.3 | Sauvegarde automatique quotidienne | ❓ D2 | C'est le risque le plus grave aujourd'hui : une erreur de manipulation ou un incident Supabase, et il n'y a pas de copie récente. |
-| P4.0 | **Clôture de caisse journalière** (nouveau) | ❌ | Encaissements du jour par mode (espèces / Mobile Money) et par caissier, montant compté saisi, écart affiché et tracé. Pour une boutique qui manipule du liquide, c'est plus utile que les statistiques de rentabilité. Corrige au passage le bug des encaissements (section 3). |
+| P4.0 | **Clôture de caisse journalière** (nouveau) | ✅ | Menu « Caisse du jour » : espèces et Mobile Money reçus par caissier, dépenses en espèces, montant attendu, saisie du compté, écart à justifier. Une clôture par jour, définitive et tracée. Le caissier ne voit que le jour même. |
 | P4.1 | Gestion des dépenses | ✅ | Menu « Dépenses » : saisie (catégorie, libellé, montant, mode), liste par période, total dans Rapports. Le caissier saisit et ne voit que ses saisies du jour ; seul le gérant annule ou antidate. Une dépense annulée reste en base et dans le journal. |
 | P4.2 | Rentabilité (recettes − dépenses) | ❌ | Dépend de P4.1. Rester simple : un résultat par période dans Rapports. |
 
@@ -61,6 +62,7 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 
 | # | Élément | État | Commentaire |
 |---|---|---|---|
+| P4.9 | **Remboursement à l'annulation** (nouveau) | ❌ | Quand on annule une commande payée, enregistrer un remboursement (montant, mode) pour que la caisse et les rapports restent justes. |
 | P4.8 | **Commandes prêtes non retirées** (nouveau) | ❌ | Liste des commandes « prêt » depuis plus de N jours, avec bouton WhatsApp de relance (le lien wa.me existe déjà). Argent immobilisé et linge qui encombre : gain direct. |
 | D4 / UX-2 | Alertes d'expiration des abonnements | 🟡 | Ajouter au tableau de bord les abonnements qui expirent dans 7 jours ou presque épuisés. |
 | P4.4 | Suivi des employés | 🟡 | Les données existent déjà (`created_by`, `status_history.changed_by`, paiements). Un rapport « par opérateur » suffit ; pas de pointage d'heures. |
@@ -76,7 +78,7 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 | P4.6 | Mode clair | ❌ | Confort. |
 | P4.7 | Recherche globale | ❌ | La recherche par écran existe déjà. |
 | P4.5 | Notifications push | ❌ | Peu fiables sur iPhone, et le personnel est déjà dans l'appli. Pas avant le reste. |
-| P3.11 / P5.2 | Docker / QNAP | ❓ D1 | Selon la décision D1. |
+| P3.11 / P5.2 | Docker / QNAP | ⏸️ | En attente : décision D1 (rester sur Vercel + Supabase). |
 
 ### Déconseillé pour l'instant
 

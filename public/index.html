@@ -271,6 +271,32 @@
       </div>
     </div>
 
+    <!-- CLÔTURE DU JOUR (P4.0) -->
+    <div class="page" id="p-cash">
+      <div class="card">
+        <div class="card-head"><h2>Clôture du jour</h2>
+          <div class="search-bar" id="cash-day-wrap" style="margin:0">
+            <input id="cash-day" type="date" aria-label="Jour"> <button class="btn btn-sm" onclick="loadCash()">Afficher</button>
+          </div>
+        </div>
+        <div id="cash-content"></div>
+        <div id="cash-close-form" class="cash-form mt-16" hidden>
+          <h3>Clôturer la journée</h3>
+          <p class="card-sub">Comptez l'argent du tiroir. La clôture est définitive : elle fige la caisse et le rapport de la journée.</p>
+          <div class="grid3">
+            <div class="form-group"><label for="cash-counted">Espèces comptées dans la caisse (F)</label><input id="cash-counted" type="number" min="0" step="1" inputmode="numeric" oninput="updateCashDiff()"></div>
+            <div class="form-group"><label for="cash-note">Remarque (obligatoire s'il y a un écart)</label><input id="cash-note" maxlength="300"></div>
+            <div class="form-group"><label>&nbsp;</label><div id="cash-diff" class="cash-diff"></div></div>
+          </div>
+          <button class="btn" onclick="closeCash()">Clôturer la journée</button>
+        </div>
+      </div>
+      <div class="card mt-16" id="cash-history-card">
+        <div class="card-head"><h2>Clôtures des 60 derniers jours</h2></div>
+        <div id="cash-history" style="overflow-x:auto"></div>
+      </div>
+    </div>
+
     <!-- DÉPENSES (P4.1) -->
     <div class="page" id="p-expenses">
       <div class="card">
@@ -315,8 +341,11 @@
         <div class="search-bar">
           <input id="rp-from" type="date" aria-label="Du"> <span class="range-sep">→</span> <input id="rp-to" type="date" aria-label="Au">
           <button class="btn btn-sm" onclick="loadReports()">Générer</button>
-          <button class="btn-o btn-sm" onclick="exportReportCSV()" style="margin-left:auto"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>  CSV</button>
-          <button class="btn-o btn-sm" onclick="printReport()"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Imprimer</button>
+          <div class="export-btns" style="margin-left:auto">
+            <button class="btn-o btn-sm" onclick="exportReport('pdf')" title="Imprimer ou enregistrer en PDF"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> PDF</button>
+            <button class="btn-o btn-sm" onclick="exportReport('xlsx')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Excel</button>
+            <button class="btn-o btn-sm" onclick="exportReport('docx')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Word</button>
+          </div>
         </div>
         <div id="report-content"></div>
       </div>
@@ -491,6 +520,7 @@
             <option value="create_subscription">Créer abonnement</option>
             <option value="create_expense">Créer dépense</option>
             <option value="delete_expense">Annuler dépense</option>
+            <option value="cash_close">Clôture de caisse</option>
             <option value="update_subscription">Modifier abonnement</option>
             <option value="use_subscription">Utiliser abonnement</option>
             <option value="create_user">Créer utilisateur</option>

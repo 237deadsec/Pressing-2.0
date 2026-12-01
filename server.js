@@ -32,6 +32,7 @@ const expensesRouter      = require('./src/routes/expenses');
 const invoicesRouter      = require('./src/routes/invoices');
 const portalRouter        = require('./src/routes/portal');
 const { router: portalPagesRouter } = require('./src/routes/portal-pages');
+const cashRouter          = require('./src/routes/cash');
 
 /* ══════════════════════════════════════════════════════════════════
    EXPRESS APP
@@ -97,6 +98,8 @@ app.use('/api/expenses', expensesRouter);           // /, /:id (P4.1)
 app.use('/api/invoices', invoicesRouter);           // / (historique des factures, P4.3)
 app.use('/api/portal', portalRouter);
 app.use('/api/offline', require('./src/routes/sync')); // mode hors ligne : /snapshot, /sync               // espace client : /login, /me, /push
+app.use('/api/cash', cashRouter);                   // /, /history, /report/:day, /close (P4.0)
+app.use('/api/export', require('./src/routes/export')); // /xlsx, /docx
 
 /* ══════════════════════════════════════════════════════════════════
    HTML / PWA / SPA ROUTES

@@ -650,3 +650,12 @@ td .muted, .muted { color: var(--ink-3) }
 .off-list li small { color: var(--ink-3) }
 .off-list li.err { border-color: var(--err); background: var(--err-l) }
 @media (max-width: 640px) { .net-pill span { max-width: 26vw; overflow: hidden; text-overflow: ellipsis } }
+
+/* ── Clôture du jour ─────────────────────────────────────────── */
+.cash-closed { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: var(--r-md); background: var(--success-soft); color: var(--ink-1, inherit); font-size: var(--fs-sm) }
+.cash-form { border-top: 1px solid var(--line, rgba(0,0,0,.08)); padding-top: var(--sp-4) }
+.cash-diff { font-weight: 700; padding-top: 8px }
+.cash-diff.ok { color: var(--success) }
+.cash-diff.bad { color: var(--danger) }
+.export-btns { display: inline-flex; gap: 6px; flex-wrap: wrap }
+.rp-closed b { color: var(--warning, #b45309) } .rp-closed.ok b { color: var(--success) }

@@ -6,7 +6,7 @@ const { IS_PROD } = require('./config');
 const { DEFAULT_LAYOUT } = require('./printLayout');
 
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
-  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'push_subscriptions'];
+  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'push_subscriptions', 'cash_closings'];
 
 // ── Connection ──────────────────────────────────────────────────
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -244,6 +244,19 @@ async function initDBUnlocked() {
     created_at TEXT NOT NULL, created_by TEXT NOT NULL,
     deleted_at TEXT, deleted_by TEXT
   )`)) await q('CREATE INDEX ix_expenses_day ON expenses(day)');
+
+  // P4.0 — clôtures du jour : une par jour, jamais modifiée. Chaque paiement
+  // et chaque dépense est rattaché à une seule clôture (closing_day).
+  await createTable('cash_closings', `CREATE TABLE cash_closings(
+    id SERIAL PRIMARY KEY, day TEXT NOT NULL UNIQUE,
+    expected_cash INTEGER NOT NULL, counted_cash INTEGER NOT NULL CHECK(counted_cash >= 0),
+    diff INTEGER NOT NULL, cash_in INTEGER NOT NULL DEFAULT 0, momo INTEGER NOT NULL DEFAULT 0,
+    expenses_cash INTEGER NOT NULL DEFAULT 0, late_n INTEGER NOT NULL DEFAULT 0, late_cash INTEGER NOT NULL DEFAULT 0,
+    note TEXT DEFAULT '', report TEXT, created_at TEXT NOT NULL, created_by TEXT NOT NULL
+  )`);
+  await addColumn('payments', 'closing_day', 'TEXT');
+  await addColumn('expenses', 'closing_day', 'TEXT');
+  await createIndex('ix_payments_open', 'payments', 'closing_day');
 
   // Anti-bruteforce partagé entre instances (voir src/loginAttempts.js).
   // RLS activée sans policy, comme les autres tables : seul le rôle

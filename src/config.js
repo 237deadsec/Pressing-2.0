@@ -49,7 +49,8 @@ const DEFAULT_PERMISSIONS = {
     'stats.view': false, 'reports.view': false, 'reports.export': false,
     'creances.view': false, 'settings.manage': false,
     'users.manage': false, 'activity.view': false, 'backup.create': false,
-    'expenses.view': false, 'expenses.create': true, 'expenses.manage': false
+    'expenses.view': false, 'expenses.create': true, 'expenses.manage': false,
+    'cash.close': true, 'cash.view': false
   },
   superviseur: {
     'orders.create': true, 'orders.view': true, 'orders.edit': true,
@@ -61,7 +62,8 @@ const DEFAULT_PERMISSIONS = {
     'stats.view': true, 'reports.view': true, 'reports.export': false,
     'creances.view': true, 'settings.manage': false,
     'users.manage': false, 'activity.view': true, 'backup.create': false,
-    'expenses.view': true, 'expenses.create': true, 'expenses.manage': false
+    'expenses.view': true, 'expenses.create': true, 'expenses.manage': false,
+    'cash.close': true, 'cash.view': true
   },
   gerant: {
     'orders.create': true, 'orders.view': true, 'orders.edit': true,
@@ -73,7 +75,8 @@ const DEFAULT_PERMISSIONS = {
     'stats.view': true, 'reports.view': true, 'reports.export': true,
     'creances.view': true, 'settings.manage': true,
     'users.manage': true, 'activity.view': true, 'backup.create': true,
-    'expenses.view': true, 'expenses.create': true, 'expenses.manage': true
+    'expenses.view': true, 'expenses.create': true, 'expenses.manage': true,
+    'cash.close': true, 'cash.view': true
   }
 };
 
