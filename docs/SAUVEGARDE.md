@@ -45,6 +45,9 @@ de chiffrement, les sauvegardes sont illisibles** : gardez-la aussi hors de GitH
    ```
    pg_restore --no-owner --no-privileges -d "$URL_ADMIN" sauvegarde.dump
    ```
+   Un seul message d'erreur est attendu et sans conséquence :
+   `schema "public" already exists` (la copie recrée le schéma, qui existe déjà
+   dans une base neuve). Toute autre erreur doit être examinée.
 4. Redonner les tables au rôle de l'application, sinon elle ne démarre pas :
    ```sql
    DO $$ DECLARE r record; BEGIN
