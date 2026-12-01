@@ -53,8 +53,9 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 
 | # | Élément | État | Commentaire |
 |---|---|---|---|
-| P5.3 | Sauvegarde automatique quotidienne | ❓ D2 | C'est le risque le plus grave aujourd'hui : une erreur de manipulation ou un incident Supabase, et il n'y a pas de copie récente. |
-| P4.0 | **Clôture de caisse journalière** (nouveau) | ✅ | Menu « Caisse du jour » : espèces et Mobile Money reçus par caissier, dépenses en espèces, montant attendu, saisie du compté, écart à justifier. Une clôture par jour, définitive et tracée. Le caissier ne voit que le jour même. |
+| P5.3 | Sauvegarde automatique quotidienne | 🟡 | Validée par Obam le 01/12. GitHub Actions chaque nuit à 23 h 30 (Kribi) : `pg_dump` par un rôle en lecture seule, restauration d'essai, chiffrement, conservée 30 jours. Reste : ajouter les deux secrets dans GitHub. Voir [docs/SAUVEGARDE.md](docs/SAUVEGARDE.md). |
+| P4.0 | **Clôture du jour** (caisse + rapport) | ✅ | Menu « Clôture du jour » : espèces et Mobile Money par caissier, dépenses, montant attendu, compté, écart à justifier. Une clôture par jour, dans l'ordre, définitive ; le rapport de la journée est figé avec elle. Ensuite : plus d'antidate de dépense, plus d'annulation d'une dépense clôturée, commande du jour modifiable par le gérant seulement. Un paiement arrivé après (hors ligne) passe dans la clôture suivante, signalé « en retard ». |
+| P4.10 | **Exports PDF, Excel, Word** (nouveau) | ✅ | Rapports et clôtures : PDF (impression), Excel `.xlsx` et Word `.docx`. Plus de CSV. |
 | P4.1 | Gestion des dépenses | ✅ | Menu « Dépenses » : saisie (catégorie, libellé, montant, mode), liste par période, total dans Rapports. Le caissier saisit et ne voit que ses saisies du jour ; seul le gérant annule ou antidate. Une dépense annulée reste en base et dans le journal. |
 | P4.2 | Rentabilité (recettes − dépenses) | ❌ | Dépend de P4.1. Rester simple : un résultat par période dans Rapports. |
 
@@ -63,7 +64,7 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 | # | Élément | État | Commentaire |
 |---|---|---|---|
 | P4.9 | **Remboursement à l'annulation** (nouveau) | ❌ | Quand on annule une commande payée, enregistrer un remboursement (montant, mode) pour que la caisse et les rapports restent justes. |
-| P4.8 | **Commandes prêtes non retirées** (nouveau) | ❌ | Liste des commandes « prêt » depuis plus de N jours, avec bouton WhatsApp de relance (le lien wa.me existe déjà). Argent immobilisé et linge qui encombre : gain direct. |
+| P4.8 | **Commandes prêtes non retirées** | ✅ | Menu « À retirer » : jours d'attente, reste dû, relances faites. Bouton WhatsApp (message prêt, lien de l'espace client) et notification. Relance automatique par notification pour les clients qui l'ont activée : après N jours, tous les N jours, M fois au plus (réglable par le gérant). |
 | D4 / UX-2 | Alertes d'expiration des abonnements | 🟡 | Ajouter au tableau de bord les abonnements qui expirent dans 7 jours ou presque épuisés. |
 | P4.4 | Suivi des employés | 🟡 | Les données existent déjà (`created_by`, `status_history.changed_by`, paiements). Un rapport « par opérateur » suffit ; pas de pointage d'heures. |
 | C7 / UX-1 | Impression Epson LQ590 | 🟡 | À régler sur place avec l'imprimante : impossible à vérifier à distance. |
@@ -77,7 +78,8 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 | P4.3 | Tarifs personnalisés par client | ❌ | La remise par commande existe déjà. À faire seulement si un vrai client l'exige (entreprise, hôtel). |
 | P4.6 | Mode clair | ❌ | Confort. |
 | P4.7 | Recherche globale | ❌ | La recherche par écran existe déjà. |
-| P4.5 | Notifications push | ❌ | Peu fiables sur iPhone, et le personnel est déjà dans l'appli. Pas avant le reste. |
+| P4.5 | Notifications push du personnel | ❌ | Peu fiables sur iPhone, et le personnel est déjà dans l'appli. (Les clients en ont depuis PR #13.) |
+| SEC-1 | Retirer `'unsafe-inline'` des scripts | ❌ | Dernier point de l'audit du 01/12 : demande de réécrire les `onclick` de l'interface. |
 | P3.11 / P5.2 | Docker / QNAP | ⏸️ | En attente : décision D1 (rester sur Vercel + Supabase). |
 
 ### Déconseillé pour l'instant
@@ -91,3 +93,5 @@ Classement par valeur pour le pressing, pas par numéro du rapport.
 ## Historique
 
 Le détail de P0 à P3 reconstitué à partir des commits est dans le [rapport](docs/RAPPORT_COMPLET_2026-11-29.md) (section 6) et dans l'historique git. Correctifs après P3 : PR #1, #4, #5, #6, #7, #8 (voir `git log`).
+
+01/12/2026 (PR #22) : sauvegarde quotidienne, clôture du jour, exports PDF/Excel/Word, relances du linge prêt, page gardée au rafraîchissement, tableau de bord animé et actualisé chaque minute, audit de sécurité ([rapport](docs/audits/2026-12-01-full-app.md)) avec 5 failles corrigées.

@@ -7,7 +7,10 @@ Logiciel de caisse et de gestion pour un pressing, utilisé par la boutique Ligh
 - **Commandes** à l'article (tarif normal ou express) ou au kilo, remises motivées, cycle `déposé → traitement → prêt → livré` (ou annulé). Facture numérotée à la livraison.
 - **Paiements** partiels, acomptes et **créances** (ventes à crédit).
 - **Clients**, **abonnements** (forfaits de N articles), **catalogue** par catégorie avec historique des prix.
-- **Statistiques**, rapports CSV ou imprimables, alertes de commandes en retard.
+- **Statistiques**, rapports en PDF, Excel et Word, alertes de commandes en retard.
+- **Clôture du jour** : caisse comptée, écart justifié, rapport de la journée figé (`/api/cash`).
+- **Linge prêt à retirer** : relance WhatsApp ou notification, relance automatique (`/api/reminders`).
+- **Sauvegarde quotidienne** chiffrée par GitHub Actions ([docs/SAUVEGARDE.md](docs/SAUVEGARDE.md)).
 - **Journal d'activité**, sauvegarde JSON, paramètres (logo, format de facture).
 - **Rôles** `caissier`, `superviseur`, `gerant`, avec permissions fines par module (modifiables par le gérant), appliquées par le serveur.
 - Toutes les tables ont la RLS activée sans policy : l'API REST publique de Supabase n'en lit aucune ligne.
@@ -107,6 +110,10 @@ Limites connues du mode serverless :
 
 - `GET /api/health` : test de connexion à la base, public.
 - `GET /api/backup` : export JSON de toutes les tables, abonnements, historique des prix et journal compris (permission `backup.create`).
+
+## Sécurité
+
+Audits dans [docs/audits/](docs/audits/) : rapport, catégories vérifiées, registre des passes, index des failles (`findings.jsonl`). Chaque faille corrigée a un test qui la reproduit et un test « garde » du chemin normal (`test/smoke.test.js`, bloc « audit de sécurité »).
 
 ## Feuille de route
 
