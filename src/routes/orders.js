@@ -16,6 +16,7 @@ async function withPortal(req, o, created) {
   return o;
 }
 
+const { isDayClosed } = require('./cash');
 const router = Router();
 
 /* ── Saisie hors ligne : contrôles communs ──────────────────────────────
@@ -188,7 +189,7 @@ router.get('/', auth('orders.view'), async (req, res) => {
   if (search) { w.push(`(code ILIKE $${++n} OR client_name ILIKE $${n} OR phone ILIKE $${n})`); a.push(`%${search}%`); }
   if (DATE_RE.test(from || '')) { w.push(`day >= $${++n}`); a.push(from); }
   if (DATE_RE.test(to || '')) { w.push(`day <= $${++n}`); a.push(to); }
-  const limit = 50, offset = (Math.max(1, +page) - 1) * limit;
+  const limit = 50, offset = (Math.min(1e6, Math.max(1, parseInt(page, 10) || 1)) - 1) * limit;
   const where = w.length ? 'WHERE ' + w.join(' AND ') : '';
   const total = await q1(`SELECT COUNT(*)::int c FROM orders ${where}`, a);
   const rows = await qAll(`SELECT * FROM orders ${where} ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`, a);
@@ -214,6 +215,9 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
   const o = await orderWithPayments(+req.params.id);
   if (!o) return fail(res, 'Commande introuvable', 404);
   if (o.status !== 'depose') return fail(res, 'Seules les commandes au statut "déposé" peuvent être modifiées');
+  // Journée clôturée : seul le gérant peut encore corriger une commande (tracé au journal).
+  if (req.user.role !== 'gerant' && await isDayClosed(o.day))
+    return fail(res, `Journée du ${o.day} clôturée : seul le gérant peut modifier cette commande`, 409);
 
   const b = req.body || {};
   const u = req.user;
@@ -237,7 +241,9 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
     weight = Math.round(+b.weight * 100) / 100;
     if (!(weight > 0) || weight > 1000) return fail(res, 'Poids invalide');
     const def = +(await getS('kilo_price'));
-    price_kg = Math.round(+b.price_kg || def);
+    // Même règle qu'à la création : le caissier n'a que le tarif enregistré
+    // (sinon la modification contournait le plafond de remise). Audit 2026-12-01, S3.
+    price_kg = u.role === 'caissier' ? (o.price_kg || def) : Math.round(+b.price_kg || def);
     if (!(price_kg > 0)) return fail(res, 'Tarif au kilo invalide');
     subtotal = Math.round(weight * price_kg);
     kilo_items = String(b.kilo_items || '').slice(0, 2000);

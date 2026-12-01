@@ -11,6 +11,7 @@ let errors;
 test.beforeEach(async ({ page, context }) => {
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.text().startsWith('[diag')) console.log(m.text()); });
   await context.addInitScript(() => { window.print = () => {}; });
 });
 test.afterEach(() => {
@@ -19,6 +20,11 @@ test.afterEach(() => {
 
 const nav = (page, id) => page.click(`#nav button[data-page="${id}"]`);
 const modal = (page) => page.locator('#generic-modal.open #generic-modal-body');
+const diag = (page, tag) => page.evaluate((t) => console.log('[diag ' + t + ']', JSON.stringify({
+  fit: (document.getElementById('pd-fit') || {}).innerText, hint: (document.getElementById('pd-hint') || {}).innerText,
+  inv: S.invoice_format, layout: PRINT.layoutOf(S), last: PRINT.last && [PRINT.last.fmt, PRINT.last.orient],
+  prev: [...document.querySelectorAll('.print-preview')].map((x) => [x.dataset.format, x.dataset.orientation, x.dataset.pages]),
+})), tag).catch(() => {});
 const preview = (page, scope = '#generic-modal.open') => page.locator(`${scope} .print-preview`);
 const sheet = (page, scope = '#generic-modal.open') => page.frameLocator(`${scope} .print-preview-frame`).locator('body');
 // Document réellement envoyé à l'imprimante (iframe #print-frame).
@@ -51,6 +57,7 @@ test('bon de dépôt : A5 portrait par défaut, puis A5 paysage à la demande', 
   await expect(page.locator('#pd-fmt option')).toHaveText(['A5 (demi-A4)', 'A4 complet', 'Ticket 80 mm']);
 
   await modal(page).getByRole('button', { name: /Imprimer/ }).click();
+  await diag(page, 'apres-impression');
   let p = await printed(page);
   expect(p.css).toContain('size:148mm 210mm');
   expect(p.text).toContain(o.code);

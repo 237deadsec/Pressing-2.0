@@ -75,7 +75,7 @@ for (const n of SCRIPTS) {
   });
 }
 router.get('/css/:file', (req, res, next) => {
-  const css = CSS[req.params.file];
+  const css = Object.prototype.hasOwnProperty.call(CSS, req.params.file) ? CSS[req.params.file] : undefined;
   if (css === undefined) return next();
   res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
   res.type('text/css').send(css);

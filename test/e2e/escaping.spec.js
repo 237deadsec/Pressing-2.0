@@ -55,6 +55,15 @@ test('les données saisies ne sont jamais exécutées (application + page de sui
   const evilClient = clients.find((c) => c.name.startsWith('cli"'));
   const sub = await api(page, 'POST', '/api/subscriptions', { client_id: evilClient.id, plan_name: P('plan'), total_articles: 10, amount_paid: 1000, notes: P('subn') });
 
+  // Commande prête (page « À retirer »), dépense et clôture du jour piégées.
+  const o4 = await api(page, 'POST', '/api/orders', { client: P('rcli'), phone: '699 12 34 56', payment: 'Crédit', type: 'article', items: [{ id: plainItem.id, qty: 1 }] });
+  for (const status of ['traitement', 'pret']) await api(page, 'PUT', `/api/orders/${o4.id}/status`, { status });
+  await api(page, 'POST', '/api/expenses', { category: 'Eau', label: P('exp'), amount: 100, method: 'Espèces' });
+  // Clôture d'hier (celle d'aujourd'hui est testée dans flows.spec.js).
+  const yesterday = new Date(Date.now() - 864e5).toLocaleDateString('sv-SE', { timeZone: 'Africa/Douala' });
+  const cash = await api(page, 'GET', '/api/cash?day=' + yesterday);
+  await api(page, 'POST', '/api/cash/close', { day: yesterday, counted_cash: cash.summary.expected_cash + 1, note: P('cash') });
+
   // ── Tous les écrans ──
   await page.reload();
   await expect(page.locator('#app')).toBeVisible();

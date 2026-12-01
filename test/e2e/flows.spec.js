@@ -227,9 +227,15 @@ test('utilisateurs, paramètres, rapports et journal', async ({ page }) => {
   // Les graduations de l'axe restent rondes (jamais 666 / 333)
   const ticks = await page.locator('#rp-chart text.axis').allTextContents();
   expect(ticks.join(' ')).not.toMatch(/\b\d*(333|666)\b/);
-  const dl = page.waitForEvent('download');
-  await page.click('text=CSV');
-  expect((await dl).suggestedFilename()).toMatch(/^rapport_.*\.csv$/);
+  for (const [btn, ext] of [['Excel', 'xlsx'], ['Word', 'docx']]) {
+    const dl = page.waitForEvent('download');
+    await page.locator('.export-btns button', { hasText: btn }).first().click();
+    const f = await dl;
+    expect(f.suggestedFilename()).toMatch(new RegExp(`^rapport_.*\\.${ext}$`));
+    const head = require('fs').readFileSync(await f.path()).subarray(0, 2).toString();
+    expect(head).toBe('PK'); // archive Office valide
+  }
+  await expect(page.locator('#report-content')).toContainText('Jours clôturés');
 
   await nav(page, 'activity');
   // Le tableau lui-même (pas les options du filtre, qui contiennent aussi « commande »).
@@ -255,6 +261,46 @@ test('dépenses : saisie par le gérant, visible dans la liste et les rapports',
   await expect(list).not.toContainText('Bidons');
 });
 
+test('clôture du jour : attendu calculé, écart à justifier, clôture définitive et exportable', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  await nav(page, 'cash');
+  await expect(page.locator('#cash-content')).toContainText('Attendu dans la caisse');
+  const expected = Number((await page.locator('#cash-expected').innerText()).replace(/\D/g, ''));
+  await page.fill('#cash-counted', String(expected + 100));
+  await expect(page.locator('#cash-diff')).toContainText('+100');
+  await page.click('#cash-close-form button.btn');
+  await expect(page.locator('.toast-err')).toContainText(/écart/i); // remarque obligatoire
+  await page.fill('#cash-note', 'pourboire <i>client</i>');
+  await page.click('#cash-close-form button.btn');
+  await expect(page.locator('#cash-content')).toContainText('clôturée');
+  await expect(page.locator('#cash-content')).toContainText('figé');
+  const dl = page.waitForEvent('download');
+  await page.locator('#cash-content .export-btns button', { hasText: 'Excel' }).click();
+  expect((await dl).suggestedFilename()).toMatch(/^cloture_\d{4}-\d{2}-\d{2}\.xlsx$/);
+  await expect(page.locator('#cash-close-form')).toBeHidden();
+  await expect(page.locator('#cash-history')).toContainText('pourboire <i>client</i>');
+});
+
+test('linge prêt à retirer : liste, relance WhatsApp préparée et tracée', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  const cat = await api(page, 'GET', '/api/catalog');
+  const o = await api(page, 'POST', '/api/orders', { client: 'Ndzana <b>Relance</b>', phone: '677 88 99 00', payment: 'Crédit', type: 'article', items: [{ id: cat[0].id, qty: 1 }] });
+  for (const status of ['traitement', 'pret']) await api(page, 'PUT', `/api/orders/${o.id}/status`, { status });
+  await page.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; });
+  await nav(page, 'pickup');
+  const row = page.locator('#pickup-list tr', { hasText: 'Ndzana <b>Relance</b>' });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('aucune');
+  await row.getByRole('button', { name: /WhatsApp/ }).click();
+  const url = await page.evaluate(() => window.__opened[0]);
+  expect(url).toMatch(/^https:\/\/wa\.me\/237677889900\?text=/);
+  expect(decodeURIComponent(url)).toContain(o.code);
+  await expect(row).toContainText('dernière WhatsApp');
+  await expect(page.locator('#pickup-settings')).toBeVisible();
+  await page.reload();
+  expect(await visiblePages(page)).toEqual(['p-pickup']);
+});
+
 test('caissier : menus limités à ses droits, peut encaisser une commande', async ({ page }) => {
   await loginAs(page, 'caissier');
   const ids = await page.$$eval('#nav button', (bs) => bs.map((b) => b.dataset.page));
@@ -272,6 +318,10 @@ test('caissier : menus limités à ses droits, peut encaisser une commande', asy
   await expect(page.locator('#expenses-list')).toContainText('Ticket de bus');
   await expect(page.locator('#expenses-list')).not.toContainText('Bidons');
   await expect(page.locator('#expenses-list button', { hasText: 'Annuler' })).toHaveCount(0);
+  expect(ids).toContain('cash');
+  await nav(page, 'cash');
+  await expect(page.locator('#cash-day-wrap')).toBeHidden();
+  await expect(page.locator('#cash-history-card')).toBeHidden();
   const r = await page.request.put('/api/settings', { data: { shop_name: 'x', kilo_price: 1, default_delay: 1, max_discount_percent: 1 } });
   expect(r.status()).toBe(403);
   await nav(page, 'neworder');

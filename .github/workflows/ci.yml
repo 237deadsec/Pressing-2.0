@@ -63,6 +63,11 @@ jobs:
         env:
           CI: 'true'
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      # Les artefacts ne sont pas toujours lisibles : l'état de la page au
+      # moment de l'échec est aussi écrit dans le journal.
+      - name: Contexte des échecs
+        if: failure()
+        run: for f in test-results/*/error-context.md; do [ -f "$f" ] && { echo "=== $f"; head -c 6000 "$f"; echo; }; done; true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

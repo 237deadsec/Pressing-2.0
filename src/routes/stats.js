@@ -99,8 +99,15 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
     WHERE o.status!='annule' AND o.total > COALESCE(p.t,0) ORDER BY o.id`);
   for (const c of credits) { c.balance = c.total - c.paid_total; if (c.items && typeof c.items === 'string') c.items = JSON.parse(c.items); }
   const cancelled = await q1("SELECT COUNT(*)::int n, COALESCE(SUM(total),0)::int v FROM orders WHERE day BETWEEN $1 AND $2 AND status='annule'", [from, to]);
+  // Encaissements = paiements REÇUS pendant la période (date du paiement à
+  // l'heure de Kribi). Avant, on prenait les paiements des commandes créées
+  // dans la période : un solde réglé aujourd'hui pour une commande du mois
+  // dernier n'apparaissait pas dans les encaissements du jour.
+  const tz = APP_TZ.replace(/'/g, '');
   const encaissements = await q1(`SELECT COALESCE(SUM(p.amount),0)::int total FROM payments p
-    JOIN orders o ON o.id=p.order_id WHERE o.day BETWEEN $1 AND $2 AND o.status!='annule'`, [from, to]);
+    JOIN orders o ON o.id=p.order_id
+    WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD') BETWEEN $1 AND $2
+      AND o.status!='annule'`, [from, to]);
   // P4.1 — dépenses de la période, visibles seulement avec le droit correspondant.
   const expenses = hasPermission(req.user.role, 'expenses.view')
     ? (await q1('SELECT COALESCE(SUM(amount),0)::int total FROM expenses WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2', [from, to])).total
@@ -110,19 +117,27 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
   const group = GROUPS.includes(req.query.group) ? req.query.group : 'day';
   const periods = listPeriods(from, to, group);
   const idx = Object.fromEntries(periods.map((p, i) => [p.key, i]));
-  const paidByOrder = Object.fromEntries((await qAll(`SELECT p.order_id, SUM(p.amount)::int t FROM payments p
-    JOIN orders o ON o.id=p.order_id WHERE o.day BETWEEN $1 AND $2 AND o.status!='annule' GROUP BY p.order_id`, [from, to]))
-    .map(r => [r.order_id, r.t]));
+  // Encaissé par période = paiements reçus dans la période (même règle que le total).
   for (const o of rows) {
     const p = periods[idx[periodStart(o.day, group)]];
     if (!p) continue;
-    p.n++; p.ca += o.total; p.encaisse += paidByOrder[o.id] || 0;
+    p.n++; p.ca += o.total;
   }
+  const paidByDay = await qAll(`SELECT to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD') d, SUM(p.amount)::int v
+    FROM payments p JOIN orders o ON o.id=p.order_id
+    WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD') BETWEEN $1 AND $2 AND o.status!='annule'
+    GROUP BY 1`, [from, to]);
+  for (const r of paidByDay) { const p = periods[idx[periodStart(r.d, group)]]; if (p) p.encaisse += r.v; }
   if (expenses !== null) {
     const ex = await qAll('SELECT day, SUM(amount)::int v FROM expenses WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2 GROUP BY day', [from, to]);
     for (const e of ex) { const p = periods[idx[periodStart(e.day, group)]]; if (p) p.depenses += e.v; }
   }
+  // Clôture : combien de jours de la période (jusqu'à aujourd'hui) sont clôturés.
+  const lastDay = to < localDate() ? to : localDate();
+  const ofDays = from <= lastDay ? Math.round((Date.parse(lastDay) - Date.parse(from)) / 864e5) + 1 : 0;
+  const closedN = (await q1('SELECT COUNT(*)::int n FROM cash_closings WHERE day BETWEEN $1 AND $2', [from, lastDay])).n;
   res.json({
+    closed: { n: closedN, of: ofDays },
     from, to, group, periods, ca, expenses, n: rows.length, avg: rows.length ? Math.round(ca / rows.length) : 0,
     kg: Math.round(kg * 100) / 100, caKilo, discounts, encaissements: encaissements.total,
     byDay: Object.entries(byDay).sort().map(([day, v]) => ({ day, v })),

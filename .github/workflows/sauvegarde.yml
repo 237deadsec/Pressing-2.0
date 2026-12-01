@@ -1,0 +1,104 @@
+name: Sauvegarde quotidienne
+
+# Copie complète de la base de production chaque nuit à 23 h 30 (heure de Kribi),
+# vérifiée par une restauration dans une base vide, puis chiffrée et gardée 30 jours.
+# Secrets nécessaires (Settings > Secrets and variables > Actions) :
+#   BACKUP_DATABASE_URL : connexion du rôle lecture seule ppro_backup (pooler, port 5432)
+#   BACKUP_PASSPHRASE   : phrase de chiffrement (à conserver hors de GitHub pour pouvoir restaurer)
+on:
+  schedule:
+    - cron: '30 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sauvegarde
+  cancel-in-progress: false
+
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      verif:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: verif
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Vérifier les secrets
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          test -n "$BACKUP_DATABASE_URL" || { echo "::error::Secret BACKUP_DATABASE_URL manquant"; exit 1; }
+          test ${#BACKUP_PASSPHRASE} -ge 20 || { echo "::error::Secret BACKUP_PASSPHRASE manquant ou trop court"; exit 1; }
+
+      - name: Installer les outils PostgreSQL 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+
+      - name: Copier la base de production
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          STAMP=$(TZ=Africa/Douala date +%Y%m%d-%H%M)
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          pg_dump --format=custom --schema=public --no-owner --no-privileges \
+            --file="pressing-light-$STAMP.dump" "$BACKUP_DATABASE_URL"
+          ls -l "pressing-light-$STAMP.dump"
+
+      - name: Vérifier la copie en la restaurant
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          VERIF_URL: postgres://postgres:verif@localhost:5432/postgres
+        run: |
+          pg_restore --exit-on-error --no-owner --no-privileges -d "$VERIF_URL" "pressing-light-$STAMP.dump"
+          Q="select string_agg(relname || '=' || n, ' ' order by relname) from (
+               select c.relname, (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', c.relname), false, true, '')))[1]::text::bigint n
+               from pg_class c join pg_namespace s on s.oid = c.relnamespace
+               where s.nspname = 'public' and c.relkind = 'r') t"
+          SOURCE=$(psql -XAtq "$BACKUP_DATABASE_URL" -c "$Q")
+          COPIE=$(psql -XAtq "$VERIF_URL" -c "$Q")
+          echo "Production : $SOURCE"
+          echo "Copie      : $COPIE"
+          # Une saisie peut arriver entre la copie et le comptage : on tolère, mais on signale.
+          [ "$SOURCE" = "$COPIE" ] || echo "::warning::Nombre de lignes différent (saisie pendant la copie ?)"
+          test -n "$COPIE" || { echo "::error::La copie restaurée est vide"; exit 1; }
+          {
+            echo "### Sauvegarde $STAMP"
+            echo ""
+            echo "| Table | Lignes |"
+            echo "|---|---|"
+            echo "$COPIE" | tr ' ' '\n' | sed 's/=/ | /; s/^/| /; s/$/ |/'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Chiffrer
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "pressing-light-$STAMP.dump.gpg" "pressing-light-$STAMP.dump"
+          sha256sum "pressing-light-$STAMP.dump.gpg" > "pressing-light-$STAMP.dump.gpg.sha256"
+          shred -u "pressing-light-$STAMP.dump"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sauvegarde-${{ env.STAMP }}
+          path: |
+            pressing-light-*.dump.gpg
+            pressing-light-*.dump.gpg.sha256
+          retention-days: 30
+          if-no-files-found: error

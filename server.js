@@ -32,6 +32,7 @@ const expensesRouter      = require('./src/routes/expenses');
 const invoicesRouter      = require('./src/routes/invoices');
 const portalRouter        = require('./src/routes/portal');
 const { router: portalPagesRouter } = require('./src/routes/portal-pages');
+const cashRouter          = require('./src/routes/cash');
 
 /* ══════════════════════════════════════════════════════════════════
    EXPRESS APP
@@ -45,7 +46,9 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   next();
 });
 
@@ -97,6 +100,9 @@ app.use('/api/expenses', expensesRouter);           // /, /:id (P4.1)
 app.use('/api/invoices', invoicesRouter);           // / (historique des factures, P4.3)
 app.use('/api/portal', portalRouter);
 app.use('/api/offline', require('./src/routes/sync')); // mode hors ligne : /snapshot, /sync               // espace client : /login, /me, /push
+app.use('/api/cash', cashRouter);                   // /, /history, /report/:day, /close (P4.0)
+app.use('/api/export', require('./src/routes/export')); // /xlsx, /docx
+app.use('/api/reminders', require('./src/routes/reminders')); // commandes prêtes non retirées (P4.8)
 
 /* ══════════════════════════════════════════════════════════════════
    HTML / PWA / SPA ROUTES
@@ -155,7 +161,12 @@ app.get('/offline.html', (_req, res) => {
   res.setHeader('Content-Type', 'text/html');
   res.send(PWA_FILES.offline);
 });
+// Nom de fichier simple uniquement : « ..%2F..%2F » arrivait décodé dans
+// req.params.file et permettait de lire n'importe quel fichier du serveur
+// (code, /proc/self/environ avec les secrets). Audit 2026-12-01, S1.
+const ICON_NAME_RE = /^[A-Za-z0-9][\w-]*\.(png|svg)$/;
 app.get('/icons/:file', (req, res) => {
+  if (!ICON_NAME_RE.test(req.params.file)) return res.status(404).end();
   const filePath = path.join(PWA_DIR, 'icons', req.params.file);
   try {
     const buf = fs.readFileSync(filePath);

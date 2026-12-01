@@ -650,3 +650,59 @@ td .muted, .muted { color: var(--ink-3) }
 .off-list li small { color: var(--ink-3) }
 .off-list li.err { border-color: var(--err); background: var(--err-l) }
 @media (max-width: 640px) { .net-pill span { max-width: 26vw; overflow: hidden; text-overflow: ellipsis } }
+
+/* ── Clôture du jour ─────────────────────────────────────────── */
+.cash-closed { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: var(--r-md); background: var(--success-soft); color: var(--ink-1, inherit); font-size: var(--fs-sm) }
+.cash-form { border-top: 1px solid var(--line, rgba(0,0,0,.08)); padding-top: var(--sp-4) }
+.cash-diff { font-weight: 700; padding-top: 8px }
+.cash-diff.ok { color: var(--success) }
+.cash-diff.bad { color: var(--danger) }
+.export-btns { display: inline-flex; gap: 6px; flex-wrap: wrap }
+.rp-closed b { color: var(--warning, #b45309) } .rp-closed.ok b { color: var(--success) }
+
+/* ── Linge prêt à retirer ────────────────────────────────────── */
+.pickup-table tr.pickup-late .pickup-days { color: var(--danger); font-weight: 700 }
+.pickup-days { font-variant-numeric: tabular-nums }
+.btn-wa { background: #25D366; border: none; color: #fff }
+.pickup-form { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end }
+.pickup-form .form-group { margin: 0; min-width: 150px }
+.pickup-form .check { display: inline-flex; gap: 8px; align-items: center; padding-bottom: 10px }
+
+/* ── Tableau de bord animé ───────────────────────────────────── */
+@keyframes riseIn { from { opacity: 0; transform: translateY(14px) scale(.985) } to { opacity: 1; transform: none } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(-8px) } to { opacity: 1; transform: none } }
+@keyframes kpiBump { 0% { transform: none } 35% { transform: translateY(-3px) scale(1.015) } 100% { transform: none } }
+@keyframes alertRing { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 35%, transparent) } 70% { box-shadow: 0 0 0 10px transparent } 100% { box-shadow: 0 0 0 0 transparent } }
+@keyframes livePulse { 0% { transform: scale(1); opacity: .9 } 70% { transform: scale(2.4); opacity: 0 } 100% { opacity: 0 } }
+@keyframes greetIn { from { opacity: 0; letter-spacing: .02em; filter: blur(4px) } to { opacity: 1; letter-spacing: normal; filter: none } }
+#p-dashboard.dash-in .dash-hello h2 { animation: greetIn 700ms var(--ease-out) both }
+#p-dashboard.dash-in .dash-hello p { animation: riseIn 600ms var(--ease-out) 120ms both }
+#p-dashboard.dash-in .kpi { animation: riseIn 560ms var(--ease-out) both }
+#p-dashboard.dash-in .kpi:nth-child(1) { animation-delay: 80ms }
+#p-dashboard.dash-in .kpi:nth-child(2) { animation-delay: 150ms }
+#p-dashboard.dash-in .kpi:nth-child(3) { animation-delay: 220ms }
+#p-dashboard.dash-in .kpi:nth-child(4) { animation-delay: 290ms }
+#p-dashboard.dash-in .dash-grid .card { animation: riseIn 640ms var(--ease-out) both }
+#p-dashboard.dash-in .dash-grid > div:first-child .card:nth-child(1) { animation-delay: 300ms }
+#p-dashboard.dash-in .dash-grid > div:first-child .card:nth-child(2) { animation-delay: 400ms }
+#p-dashboard.dash-in .dash-grid > div:last-child .card:nth-child(1) { animation-delay: 360ms }
+#p-dashboard.dash-in .dash-grid > div:last-child .card:nth-child(2) { animation-delay: 440ms }
+#p-dashboard.dash-in .dash-grid > div:last-child .card:nth-child(3) { animation-delay: 520ms }
+#p-dashboard .dash-grid .card li, #p-dashboard .dash-grid .card .row { animation: slideIn 420ms var(--ease-out) both }
+#p-dashboard .dash-grid .card li:nth-child(2), #p-dashboard .dash-grid .card .row:nth-child(2) { animation-delay: 60ms }
+#p-dashboard .dash-grid .card li:nth-child(3), #p-dashboard .dash-grid .card .row:nth-child(3) { animation-delay: 120ms }
+#p-dashboard .dash-grid .card li:nth-child(n+4), #p-dashboard .dash-grid .card .row:nth-child(n+4) { animation-delay: 180ms }
+.kpi { transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out) }
+button.kpi:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg) }
+button.kpi:hover .kpi-ico { transform: scale(1.12) rotate(-6deg) }
+button.kpi:hover .go { transform: translateX(3px) }
+.kpi-ico, .kpi .go { transition: transform 260ms var(--ease-out) }
+.kpi.bump { animation: kpiBump 520ms var(--ease-out) }
+.kpi.alert { animation: alertRing 2.4s ease-out 1s 3 }
+.dash-hello { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3) }
+.dash-live { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs, 12px); color: var(--ink-3, var(--txt2)); white-space: nowrap; padding-top: 6px }
+.dash-live i { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--success) }
+.dash-live i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--success); animation: livePulse 2s ease-out infinite }
+@media (prefers-reduced-motion: reduce) {
+  #p-dashboard *, #p-dashboard.dash-in * { animation: none !important; transition: none !important }
+}

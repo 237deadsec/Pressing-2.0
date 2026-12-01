@@ -12,6 +12,7 @@ let errors;
 test.beforeEach(async ({ page, context }) => {
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.text().startsWith('[diag')) console.log(m.text()); });
   await context.addInitScript(() => { window.print = () => {}; });
 });
 test.afterEach(() => {
@@ -19,6 +20,11 @@ test.afterEach(() => {
 });
 
 const modal = (page) => page.locator('#generic-modal.open #generic-modal-body');
+const diag = (page, tag) => page.evaluate((t) => console.log('[diag ' + t + ']', JSON.stringify({
+  fit: (document.getElementById('pd-fit') || {}).innerText, hint: (document.getElementById('pd-hint') || {}).innerText,
+  inv: S.invoice_format, layout: PRINT.layoutOf(S), last: PRINT.last && [PRINT.last.fmt, PRINT.last.orient],
+  prev: [...document.querySelectorAll('.print-preview')].map((x) => [x.dataset.format, x.dataset.orientation, x.dataset.pages]),
+})), tag).catch(() => {});
 const preview = (page) => page.locator('#generic-modal.open .print-preview');
 
 test('un bouton garde sa taille, même cliqué vingt fois', async ({ page }) => {
@@ -63,6 +69,7 @@ test('facture sur demi-A4 ; trop d\'articles : A4 complet proposé d\'office', a
     // Peu d'articles : reste en demi-A4, une seule feuille, pas d'avertissement.
     const small = await orderWithItems(page, 'Client Petit', 3);
     await openInvoice(page, small.id);
+    await diag(page, 'avant');
     await expect(preview(page)).toHaveAttribute('data-format', 'A5');
     await expect(preview(page)).toHaveAttribute('data-pages', '1');
     await expect(page.locator('#pd-fit')).toBeHidden();
