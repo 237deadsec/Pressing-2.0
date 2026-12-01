@@ -73,7 +73,10 @@ test('facture sur demi-A4 ; trop d\'articles : A4 complet proposé d\'office', a
     await expect(preview(page)).toHaveAttribute('data-format', 'A5');
     await expect(preview(page)).toHaveAttribute('data-pages', '1');
     await expect(page.locator('#pd-fit')).toBeHidden();
-    // Demi-A4 couché (réglage de la boutique) : deux colonnes, une seule feuille.
+    // Feuille couchée 210 × 148 : mise en page en deux colonnes, libellé fidèle.
+    await expect(preview(page).locator('iframe').contentFrame().locator('.cols')).toHaveCount(1);
+    await expect(page.locator('#pd-orient option:checked')).toHaveText('Couchée 210 × 148 mm');
+    // Réglage « paysage » : feuille debout 148 × 210, blocs empilés, une seule feuille.
     await page.selectOption('#pd-orient', 'landscape');
     await expect(preview(page)).toHaveAttribute('data-orientation', 'landscape');
     await expect(preview(page)).toHaveAttribute('data-pages', '1');
@@ -94,7 +97,7 @@ test('facture sur demi-A4 ; trop d\'articles : A4 complet proposé d\'office', a
     await expect(page.locator('#pd-fit')).toContainText(/\d feuilles A5/);
     await modal(page).getByRole('button', { name: /Imprimer/ }).click();
     const css = await page.evaluate(() => [...document.getElementById('print-frame').contentDocument.querySelectorAll('style')].map((s) => s.textContent).join(''));
-    expect(css).toContain('size:148mm 210mm');
+    expect(css).toContain('size:210mm 148mm');
   } finally {
     await api(page, 'PUT', '/api/settings/print-layout', { invoice_format: 'A4', invoice_orientation: 'portrait' });
   }

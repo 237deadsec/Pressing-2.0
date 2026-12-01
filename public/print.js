@@ -65,6 +65,19 @@
     return orient === 'landscape' ? [hh, w] : [w, hh];
   }
 
+  /* Feuille couchée (plus large que haute) ? Depuis le 01/12/2026, l'A5 de
+     l'Epson LQ-590 vaut 210 × 148 mm en « portrait » (papier engagé par le
+     grand côté) : la mise en page et les libellés suivent la forme réelle de
+     la feuille, pas le nom du réglage. */
+  function isWide(fmt, orient) {
+    const [w, hh] = pageSize(fmt, orient);
+    return w > hh;
+  }
+  function sheetLabel(fmt, orient) {
+    const [w, hh] = pageSize(fmt, orient);
+    return `${w > hh ? 'Couchée' : 'Debout'} ${w} × ${hh} mm`;
+  }
+
   /* Format et sens retenus pour un document. */
   function resolveFormat(kind, S, fmt, orient) {
     const L = layoutOf(S);
@@ -366,7 +379,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
       (o.promise_date ? `<div class="card"><div class="label">Retrait prévu</div><div class="val">${h(dateOnly(o.promise_date))}</div><div class="muted small">à partir de cette date</div></div>` : '') +
       '</div>';
     const detail = (L.show_items_on_bon ? itemsTable(o, false) : '') + `<div class="sum">${totalsTable(o, false)}</div>`;
-    const b = orient === 'landscape'
+    const b = isWide(fmt, orient)
       ? `${head}<div class="cols"><div>${ident}</div><div>${detail}</div></div>${footBlock(S, L, note)}`
       : `${head}${ident}${detail}${footBlock(S, L, note)}`;
     return { kind: 'bon', fmt, orient, title, html: page(title, fmt, orient, L, b, 'bon') };
@@ -405,7 +418,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
       `<div class="card"><div class="label">Facturé à</div><div class="val">${h(o.client_name)}</div>${o.phone ? `<div>${h(o.phone)}</div>` : ''}</div>` +
       `<div class="card"><div class="label">Dépôt</div><div class="val">${h(o.code)}</div><div class="muted">Déposé le ${h(dateOnly(o.created_at))}${o.delivered_at ? ' · retiré le ' + h(dateOnly(o.delivered_at)) : ''}</div></div>` +
       '</div>';
-    if (orient === 'landscape') {
+    if (isWide(fmt, orient)) {
       // Demi-A4 couché (148 mm de haut) : deux colonnes, comme le bon.
       const cards = b.slice(b.indexOf('<div class="cards">'));
       b = b.slice(0, b.indexOf('<div class="cards">'));
@@ -478,7 +491,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
     const b = `<div style="position:relative;width:${iw}mm;height:${ih}mm;border:.4mm solid #000">${ticks}
 <div style="position:absolute;top:8mm;left:6mm;right:6mm" class="c">
 <div class="doc-kind">PAGE DE TEST</div>
-<div class="mt b">${h(FORMAT_LABEL[fmt])} — ${orient === 'landscape' ? 'paysage (feuille couchée)' : 'portrait (feuille debout)'}</div>
+<div class="mt b">${h(FORMAT_LABEL[fmt])} — ${orient === 'landscape' ? 'réglage paysage' : 'réglage portrait'} : feuille ${isWide(fmt, orient) ? 'couchée' : 'debout'}</div>
 <div>Feuille ${w} × ${hh} mm (largeur × hauteur) — réglez le guide papier sur ${w} mm.</div>
 <div class="mt b">↑ Ce bord entre en premier dans l'imprimante ↑</div>
 <div class="mt small">Le cadre doit être entier, à ${L.margin_side_mm} mm des bords gauche et droit et ${L.margin_top_mm} mm du haut.
@@ -588,7 +601,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
         'échelle 100 %, marges « Aucune », sans en-têtes ni pieds de page. Le ticket s\'arrête après le dernier texte.';
     }
     const [w, hh] = pageSize(doc.fmt, doc.orient);
-    return `Feuille <b>${doc.fmt} ${doc.orient === 'landscape' ? 'couchée (paysage)' : 'debout (portrait)'}</b>, ${w} × ${hh} mm. ` +
+    return `Feuille <b>${doc.fmt} ${isWide(doc.fmt, doc.orient) ? 'couchée' : 'debout'}</b>, ${w} × ${hh} mm. ` +
       `Fenêtre d'impression : format <b>${doc.fmt}</b>, échelle 100 %, marges « Par défaut », sans en-têtes ni pieds de page` +
       (doc.fmt === 'A5' ? `. Epson LQ-590 : guide papier à ${w} mm.` : '.');
   }
@@ -623,7 +636,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
       if (o) {
         const list = ORIENTATIONS[state.fmt];
         if (!list.includes(state.orient)) state.orient = 'portrait';
-        o.innerHTML = list.map((v) => opt(v, v === 'portrait' ? 'Portrait' : 'Paysage', state.orient)).join('');
+        o.innerHTML = list.map((v) => opt(v, sheetLabel(state.fmt, v), state.orient)).join('');
         o.disabled = list.length < 2;
       }
       doc = cfg.build(state.fmt, state.orient, state.duplicata);
