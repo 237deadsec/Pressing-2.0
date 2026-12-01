@@ -589,3 +589,103 @@ describe('rôle applicatif non propriétaire (droits de production)', () => {
     await businessFlow(srv, name);
   });
 });
+
+// Audit de sécurité du 2026-12-01 (docs/audits/2026-12-01-full-app.md).
+// Une base à part : chaque reproduction se lance seule
+//   node --test --test-name-pattern="S1 " test/smoke.test.js
+// et chaque garde vérifie que le chemin légitime marche toujours.
+describe('audit de sécurité 2026-12-01', () => {
+  const name = 'pp_smoke_audit';
+  let srv;
+  before(async () => { await createDb(name); srv = await startServer(name); });
+  after(async () => { if (srv) await srv.stop(); await dropDb(name); });
+  const raw = (u) => fetch(srv.base + u).then(async (r) => ({ status: r.status, text: await r.text() }));
+  const ok = (r) => assert.equal(r.status, 200, JSON.stringify(r.data));
+
+  test('S1 lecture de fichiers du serveur par /icons/ sans connexion', async () => {
+    for (const u of ['/icons/..%2F..%2Fserver.js', '/icons/..%2F..%2F..%2F..%2F..%2F..%2Fproc%2Fself%2Fenviron', '/icons/x%2F..%2F..%2F..%2Fpackage.json']) {
+      const r = await raw(u);
+      assert.ok(r.status === 404 || r.status === 400, `${u} → ${r.status}`);
+      assert.ok(!/SESSION_SECRET|require\(|DATABASE_URL|"dependencies"/.test(r.text), `${u} : contenu de fichier divulgué`);
+    }
+  });
+  test('G1 garde : les icônes de l\'appli restent servies', async () => {
+    for (const f of ['icon-192.png', 'icon.svg']) assert.equal((await raw('/icons/' + f)).status, 200, f);
+  });
+
+  test('S2 mot de passe réinitialisé : les anciennes sessions tombent', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    ok(await gerant('POST', '/api/users', { username: 's2.user', name: 'S2', role: 'caissier', password: 'depart-123' }));
+    await sql(name, "UPDATE users SET must_change=false WHERE username='s2.user'");
+    const victim = await login(srv.base, 's2.user', 'depart-123');
+    assert.equal((await victim('GET', '/api/bootstrap')).status, 200);
+    const id = (await sql(name, "SELECT id FROM users WHERE username='s2.user'")).rows[0].id;
+    ok(await gerant('PUT', `/api/users/${id}`, { password: 'nouveau-456' }));
+    assert.equal((await victim('GET', '/api/bootstrap')).status, 401, 'ancienne session encore valide après réinitialisation du mot de passe');
+    await sql(name, "UPDATE users SET must_change=false WHERE username='s2.user'");
+    const a = await login(srv.base, 's2.user', 'nouveau-456');
+    const b = await login(srv.base, 's2.user', 'nouveau-456');
+    ok(await a('POST', '/api/password', { current: 'nouveau-456', password: 'encore-789' }));
+    assert.equal((await b('GET', '/api/bootstrap')).status, 401, 'les autres sessions sont fermées');
+  });
+  test('G2 garde : connexion, et la session qui change son mot de passe reste ouverte', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    ok(await gerant('POST', '/api/users', { username: 'g2.user', name: 'G2', role: 'caissier', password: 'depart-123' }));
+    await sql(name, "UPDATE users SET must_change=false WHERE username='g2.user'");
+    const u = await login(srv.base, 'g2.user', 'depart-123');
+    ok(await u('GET', '/api/bootstrap'));
+    ok(await u('POST', '/api/password', { current: 'depart-123', password: 'suite-4567' }));
+    ok(await u('GET', '/api/bootstrap'));
+    ok(await u('POST', '/api/logout', {}));
+  });
+
+  async function kiloOrderAsCashier() {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    const perms = (await gerant('GET', '/api/permissions')).data.permissions;
+    ok(await gerant('PUT', '/api/permissions', { ...perms, caissier: { ...perms.caissier, 'orders.edit': true } }));
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const r = await caissier('POST', '/api/orders', { client: 'Kilo Tarif', phone: '699000099', payment: 'Crédit', type: 'kilo', weight: 2, price_kg: 1 });
+    ok(r);
+    return { gerant, caissier, perms, order: r.data };
+  }
+  test('S3 modification au kilo : le caissier ne fixe pas le tarif', async () => {
+    const { gerant, caissier, perms, order } = await kiloOrderAsCashier();
+    try {
+      const r = await caissier('PUT', `/api/orders/${order.id}`, { weight: 2, price_kg: 1 });
+      ok(r);
+      assert.equal(r.data.price_kg, order.price_kg, 'en modification, le caissier a pu baisser le tarif au kilo');
+    } finally { ok(await gerant('PUT', '/api/permissions', perms)); }
+  });
+  test('G3 garde : le caissier modifie le poids, le gérant fixe le tarif', async () => {
+    const { gerant, caissier, perms, order } = await kiloOrderAsCashier();
+    try {
+      let r = await caissier('PUT', `/api/orders/${order.id}`, { weight: 3 });
+      ok(r);
+      assert.equal(r.data.total, 3 * order.price_kg);
+      r = await gerant('PUT', `/api/orders/${order.id}`, { weight: 3, price_kg: 500 });
+      ok(r);
+      assert.equal(r.data.price_kg, 500);
+    } finally { ok(await gerant('PUT', '/api/permissions', perms)); }
+  });
+
+  test('S4 en-têtes de sécurité complets', async () => {
+    const h = await fetch(srv.base + '/');
+    const csp = h.headers.get('content-security-policy');
+    for (const d of ["object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'"]) assert.ok(csp.includes(d), `CSP sans ${d}`);
+    assert.ok(h.headers.get('permissions-policy'), 'Permissions-Policy absente');
+  });
+
+  test('S5 noms réservés et pages invalides : pas d\'erreur serveur', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    assert.notEqual((await raw('/css/constructor')).status, 500, '/css/constructor → 500');
+    assert.equal((await gerant('GET', '/api/orders?page=abc')).status, 200, '/api/orders?page=abc');
+    assert.equal((await gerant('POST', '/api/export/constructor', { doc: {} })).status, 404);
+  });
+  test('G5 garde : feuilles de style, liste paginée et export servis', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    assert.equal((await raw('/css/app.css')).status, 200);
+    ok(await gerant('GET', '/api/orders?page=2'));
+    const r = await fetch(srv.base + '/api/export/xlsx', { method: 'POST', headers: { 'content-type': 'application/json', cookie: '' }, body: '{}' });
+    assert.equal(r.status, 401, 'export réservé au personnel');
+  });
+});

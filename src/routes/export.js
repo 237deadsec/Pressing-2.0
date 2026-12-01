@@ -15,7 +15,7 @@ const TYPES = {
 };
 
 router.post('/:fmt', auth('reports.export', 'cash.close', 'cash.view'), async (req, res) => {
-  const t = TYPES[req.params.fmt];
+  const t = Object.prototype.hasOwnProperty.call(TYPES, req.params.fmt) ? TYPES[req.params.fmt] : null;
   if (!t) return fail(res, 'Format inconnu', 404);
   let buf;
   try { buf = t[1](req.body && req.body.doc); } catch (e) { return fail(res, e.message || 'Document invalide'); }

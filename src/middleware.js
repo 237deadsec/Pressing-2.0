@@ -1,6 +1,6 @@
 'use strict';
 
-const { readToken } = require('./auth');
+const { readToken, pwdPrint } = require('./auth');
 const { q1 }        = require('./db');
 const { fail, hasPermission } = require('./config');
 const { ensureFreshPermissions } = require('./helpers');
@@ -21,10 +21,11 @@ const auth = (...rolesOrPerms) => async (req, res, next) => {
   if (!d) return fail(res, 'Non authentifié', 401);
 
   const u = await q1(
-    'SELECT id,username,name,role,must_change FROM users WHERE id=$1 AND active=true',
+    'SELECT id,username,name,role,must_change,pwd FROM users WHERE id=$1 AND active=true',
     [d.id]
   );
-  if (!u) return fail(res, 'Non authentifié', 401);
+  if (!u || pwdPrint(u.pwd) !== d.v) return fail(res, 'Non authentifié', 401);
+  delete u.pwd;
   // Mot de passe initial ou réinitialisé : tant qu'il n'est pas changé, seules
   // la lecture du profil et le changement de mot de passe sont permis.
   // Avant, cette règle n'existait que dans l'interface.

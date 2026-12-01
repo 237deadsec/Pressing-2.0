@@ -65,7 +65,7 @@ router.delete('/:id', auth('expenses.manage'), async (req, res) => {
   const cur = await q1('SELECT closing_day FROM expenses WHERE id=$1', [+req.params.id]);
   if (cur && cur.closing_day) return fail(res, `Dépense incluse dans la clôture du ${cur.closing_day} : elle ne peut plus être annulée`, 409);
   const e = await q1(`UPDATE expenses SET deleted_at=$1, deleted_by=$2
-    WHERE id=$3 AND deleted_at IS NULL RETURNING *`,
+    WHERE id=$3 AND deleted_at IS NULL AND closing_day IS NULL RETURNING *`,
     [new Date().toISOString(), req.user.username, +req.params.id]);
   if (!e) return fail(res, 'Dépense introuvable', 404);
   logActivity(req.user, 'delete_expense', 'expense', e.id, `${e.category} — ${e.label} : ${e.amount} F (saisie par ${e.created_by})`);

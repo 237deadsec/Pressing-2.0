@@ -8,6 +8,12 @@ const { auth, clientIp }      = require('../middleware');
 const attempts                = require('../loginAttempts');
 const { publicSettings, pub, logActivity } = require('../helpers');
 
+// Cookie de session du personnel. « Secure » dès que l'appli est servie en
+// HTTPS (Vercel, ou proxy HTTPS de confiance) : le cookie ne part jamais en
+// clair. En réseau local sans HTTPS (QNAP), il reste utilisable. Audit 2026-12-01, S4.
+const sessionCookie = (req, value, maxAge = 43200) =>
+  `pp_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${process.env.VERCEL || req.secure ? '; Secure' : ''}`;
+
 /* ── POST /api/login ─────────────────────────────────────────── */
 router.post('/login', async (req, res) => {
   const ip = clientIp(req);
@@ -26,14 +32,14 @@ router.post('/login', async (req, res) => {
   }
   await attempts.clearFailures(ip, uStr);
 
-  res.setHeader('Set-Cookie', `pp_session=${makeToken(u)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`);
+  res.setHeader('Set-Cookie', sessionCookie(req, makeToken(u)));
   logActivity(u, 'login', 'user', u.id, `Connexion depuis ${ip}`);
   res.json({ user: pub(u) });
 });
 
 /* ── POST /api/logout ────────────────────────────────────────── */
 router.post('/logout', (_req, res) => {
-  res.setHeader('Set-Cookie', 'pp_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+  res.setHeader('Set-Cookie', sessionCookie(_req, '', 0));
   res.json({ ok: true });
 });
 
@@ -59,7 +65,11 @@ router.post('/password', auth(), async (req, res) => {
   if (!(await checkPwd(String(current), u.pwd))) return fail(res, 'Mot de passe actuel incorrect');
   if (String(password).length < 6) return fail(res, 'Nouveau mot de passe : 6 caractères minimum');
   if (password === current) return fail(res, 'Choisissez un mot de passe différent');
-  await q('UPDATE users SET pwd=$1,must_change=false WHERE id=$2', [await hashPwd(String(password)), u.id]);
+  const pwd = await hashPwd(String(password));
+  await q('UPDATE users SET pwd=$1,must_change=false WHERE id=$2', [pwd, u.id]);
+  // Les autres sessions tombent (nouvelle empreinte) ; celle-ci reçoit un jeton neuf.
+  res.setHeader('Set-Cookie', sessionCookie(req, makeToken({ id: u.id, pwd })));
+  logActivity(req.user, 'change_password', 'user', u.id, 'Mot de passe changé (autres sessions fermées)');
   res.json({ ok: true });
 });
 

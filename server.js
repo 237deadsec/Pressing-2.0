@@ -46,7 +46,9 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   next();
 });
 
@@ -159,7 +161,12 @@ app.get('/offline.html', (_req, res) => {
   res.setHeader('Content-Type', 'text/html');
   res.send(PWA_FILES.offline);
 });
+// Nom de fichier simple uniquement : « ..%2F..%2F » arrivait décodé dans
+// req.params.file et permettait de lire n'importe quel fichier du serveur
+// (code, /proc/self/environ avec les secrets). Audit 2026-12-01, S1.
+const ICON_NAME_RE = /^[A-Za-z0-9][\w-]*\.(png|svg)$/;
 app.get('/icons/:file', (req, res) => {
+  if (!ICON_NAME_RE.test(req.params.file)) return res.status(404).end();
   const filePath = path.join(PWA_DIR, 'icons', req.params.file);
   try {
     const buf = fs.readFileSync(filePath);
