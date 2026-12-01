@@ -181,6 +181,12 @@ let PAGES = [{
     label: "Abonnements",
     perm: "subscriptions.view"
 }, {
+    id: "cash",
+    icon: "cash",
+    group: "Finances",
+    label: "Clôture du jour",
+    perm: "cash.close"
+}, {
     id: "expenses",
     icon: "banknote",
     group: "Finances",
@@ -312,7 +318,7 @@ function nav(e) {
     const pg = $("p-" + e), h2 = pg && pg.querySelector(".card h2");
     if (h2 && meta && h2.textContent.trim().startsWith(meta.label)) h2.classList.add("dup-title");
     $$("#tabbar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === e));
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash()
 }
 
 // Bordure sous la barre du haut dès qu'on fait défiler.
@@ -1457,7 +1463,8 @@ const PERM_LABELS = {
   'stats.view': 'Voir le tableau de bord (chiffres du jour)', 'reports.view': 'Voir rapports', 'reports.export': 'Exporter rapports',
   'creances.view': 'Voir créances', 'settings.manage': 'Gérer paramètres',
   'users.manage': 'Gérer utilisateurs', 'activity.view': 'Voir journal', 'backup.create': 'Sauvegardes',
-  'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense'
+  'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense',
+  'cash.close': 'Clôturer la journée', 'cash.view': 'Voir et clôturer les journées passées'
 };
 
 let PERMS_DATA = null;
@@ -1720,6 +1727,7 @@ async function loadReports() {
           <span>Remises <b>${fmt(t.discounts)}</b></span>
           <span>Annulées <b>${t.cancelled?.n || 0}</b> (${fmt(t.cancelled?.v || 0)})</span>
           ${t.kg ? `<span>Au kilo <b>${t.kg} kg</b> · ${fmt(t.caKilo)}</span>` : ""}
+          ${t.closed && t.closed.of ? `<span class="${t.closed.n === t.closed.of ? "rp-closed ok" : "rp-closed"}">Jours clôturés <b>${t.closed.n}/${t.closed.of}</b></span>` : ""}
         </div>`;
         if (t.periods) a += `<section class="rp-box rp-sales"><div class="card-head"><div><h3>Ventes par ${RP_UNIT[t.group]}</h3><div class="card-sub">${t.periods.length} ${RP_UNIT[t.group]}${t.periods.length > 1 && t.group !== "month" ? "s" : ""} · du ${frDay(t.from)} au ${frDay(t.to)}</div></div></div><div class="chart rp-chart" id="rp-chart"></div>${periodTable(t)}</section>`;
         const pay = Object.entries(t.byPay || {}), payTot = pay.reduce((s, [, v]) => s + v, 0) || 1;
@@ -1744,66 +1752,103 @@ async function loadReports() {
 
 var lastReport = null;
 
-function exportReportCSV() {
-    if (!lastReport) return toast('Générez d\'abord un rapport', 'err');
-    const r = lastReport;
-    let csv = 'Rapport du ' + $('rp-from').value + ' au ' + $('rp-to').value + '\n\n';
-    csv += 'Indicateur,Valeur\n';
-    csv += `CA total,${r.ca}\nCommandes,${r.n}\nPanier moyen,${r.avg}\nEncaissements,${r.encaissements}\nRemises,${r.discounts}\nAnnulées,${r.cancelled?.n||0}\n`;
-    if (r.kg) csv += `Poids total (kg),${r.kg}\nCA Kilo,${r.caKilo}\n`;
+/* Export des rapports : PDF (fenêtre d'impression du navigateur), Excel et Word.
+   Un document = { title, subtitle, sections: [{ heading, kv: [[libellé, valeur]], table: { cols, rows, total } }] }.
+   Les montants restent des nombres : Excel peut les additionner. */
+const DOC_DATE = () => new Date().toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+
+function reportDoc(r) {
+    const hasExp = r.expenses != null;
+    const kv = [["Chiffre d'affaires (F)", r.ca], ["Commandes", r.n], ["Panier moyen (F)", r.avg],
+        ["Encaissé (F)", r.encaissements]];
+    if (hasExp) kv.push(["Dépenses (F)", r.expenses], ["Encaissé − dépenses (F)", (r.encaissements || 0) - (r.expenses || 0)]);
+    kv.push(["Remises (F)", r.discounts], ["Commandes annulées", r.cancelled?.n || 0], ["Montant annulé (F)", r.cancelled?.v || 0]);
+    if (r.kg) kv.push(["Poids au kilo (kg)", r.kg], ["CA au kilo (F)", r.caKilo]);
+    if (r.closed) kv.push(["Jours clôturés", `${r.closed.n} / ${r.closed.of}`]);
+    const sections = [{ heading: "Synthèse", kv }];
     if (r.periods?.length) {
-        const hasExp = r.expenses != null;
-        csv += `\nVentes par ${RP_UNIT[r.group]}\nDu,Au,Commandes,Ventes,Encaissé${hasExp ? ',Dépenses,Solde' : ''}\n`;
-        r.periods.forEach(p => csv += `${p.from},${p.to},${p.n},${p.ca},${p.encaisse}${hasExp ? `,${p.depenses},${p.encaisse - p.depenses}` : ''}\n`);
+        const cols = ["Du", "Au", "Commandes", "Ventes (F)", "Encaissé (F)"].concat(hasExp ? ["Dépenses (F)", "Solde (F)"] : []);
+        const rows = r.periods.map(p => [frDay(p.from), frDay(p.to), p.n, p.ca, p.encaisse].concat(hasExp ? [p.depenses, p.encaisse - p.depenses] : []));
+        const sum = k => r.periods.reduce((s, p) => s + (p[k] || 0), 0);
+        const total = ["Total", "", sum("n"), sum("ca"), sum("encaisse")].concat(hasExp ? [sum("depenses"), sum("encaisse") - sum("depenses")] : []);
+        sections.push({ heading: "Ventes par " + RP_UNIT[r.group], table: { cols, rows, total } });
     }
-    csv += '\nMode de paiement,Montant\n';
-    Object.entries(r.byPay||{}).forEach(([k,v]) => csv += `${k},${v}\n`);
-    if (r.top?.length) {
-        csv += '\nTop articles\nArticle,Quantité,CA\n';
-        r.top.forEach(t => csv += `"${t.name}",${t.qty},${t.ca}\n`);
-    }
-    if (r.credits?.length) {
-        csv += '\nCréances en cours\nCode,Client,Total,Payé,Dû\n';
-        r.credits.forEach(c => csv += `${c.code},"${c.client_name}",${c.total},${c.paid_total},${c.balance}\n`);
-    }
-    const blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8'});
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `rapport_${$('rp-from').value}_${$('rp-to').value}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    toast('CSV téléchargé', 'ok');
+    const pay = Object.entries(r.byPay || {});
+    if (pay.length) sections.push({ heading: "Par mode de paiement", table: { cols: ["Mode", "Montant (F)"], rows: pay } });
+    if (r.top?.length) sections.push({ heading: "Articles les plus vendus", table: { cols: ["Article", "Quantité", "CA (F)"], rows: r.top.map(t => [t.name, t.qty, t.ca]) } });
+    if (r.credits?.length) sections.push({ heading: "Créances en cours", table: { cols: ["Code", "Client", "Total (F)", "Payé (F)", "Dû (F)"],
+        rows: r.credits.map(c => [c.code, c.client_name, c.total, c.paid_total, c.balance]),
+        total: ["Total", "", "", "", r.credits.reduce((s, c) => s + c.balance, 0)] } });
+    return {
+        title: `${S.shop_name || "Light Pressing"} — Rapport du ${frDay($("rp-from").value)} au ${frDay($("rp-to").value)}`,
+        subtitle: `Édité le ${DOC_DATE()} par ${U?.name || U?.username || ""}`,
+        sections
+    };
 }
 
-function printReport() {
-    if (!lastReport) return toast('Générez d\'abord un rapport', 'err');
-    const content = $('report-content').innerHTML;
-    const title = (S.shop_name||'PressingPro') + ' — Rapport du ' + $('rp-from').value + ' au ' + $('rp-to').value;
-    const w = window.open('', '_blank');
-    w.document.write(`<!DOCTYPE html><html><head><title>${esc(title)}</title>
-    <style>body{font-family:system-ui,sans-serif;padding:20px;color:#222}
-    h1{font-size:1.2rem;margin-bottom:16px}
-    table{border-collapse:collapse;width:100%;margin:12px 0}
-    th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:.9rem}
-    th{background:#f5f5f5;font-weight:600}
-    .text-right{text-align:right}
-    .stat-card{display:inline-block;text-align:center;border:1px solid #ddd;border-radius:8px;padding:12px 20px;margin:4px}
-    .stat-card .val{font-size:1.2rem;font-weight:700}
-    .stat-card .lbl{font-size:.8rem;opacity:.6}
-    .grid3,.rp-kpis{display:flex;flex-wrap:wrap;gap:8px}
-    .stat-card .sub{font-size:.75rem;opacity:.6}
-    .rp-minor{display:flex;gap:16px;margin:10px 0;font-size:.85rem}
-    .rp-box h3{font-size:1rem;margin:16px 0 6px}
-    .split-row .lbl{display:flex;justify-content:space-between;font-size:.9rem;opacity:1}
-    .split-track{display:none}
-    .rp-chart{display:none}.rp-periods tfoot td{font-weight:700;background:#f5f5f5}.rp-periods tr.muted td{color:#999}
-    .card-sub{font-size:.8rem;opacity:.6}
-    .badge{font-weight:700}
-    .mt-8{margin-top:8px}.mt-16{margin-top:16px}
-    @media print{body{padding:0}}</style></head>
-    <body><h1>${esc(title)}</h1>${content}</body></html>`);
+function closingDoc(c) {
+    const r = c.report || {};
+    const p = r.payments || {}, ex = r.expenses || {}, a = r.activity || {}, o = a.orders || {};
+    const sections = [
+        { heading: "Caisse", kv: [["Espèces reçues (F)", p.cash || 0], ["Dépenses payées en espèces (F)", ex.cash || 0],
+            ["Attendu dans la caisse (F)", c.expected_cash], ["Compté (F)", c.counted_cash], ["Écart (F)", c.diff],
+            ["Remarque", c.note || "—"], ["Mobile Money reçu (F)", p.momo || 0], ["Total encaissé (F)", p.total || 0]] },
+        { heading: "Activité de la journée", kv: [["Commandes déposées", o.n || 0], ["Chiffre d'affaires (F)", o.ca || 0],
+            ["Remises (F)", o.discounts || 0], ["Commandes livrées", a.delivered || 0], ["Ventes à crédit (nombre)", a.credit?.n || 0],
+            ["Reste dû sur ces ventes (F)", a.credit?.v || 0], ["Annulations", o.cancelled_n || 0], ["Linge prêt non retiré (tout)", a.readyWaiting || 0]] },
+    ];
+    if (p.byUser?.length) sections.push({ heading: "Encaissements par caissier", table: { cols: ["Caissier", "Paiements", "Espèces (F)", "Mobile Money (F)"],
+        rows: p.byUser.map(u => [u.user, u.n, u.cash, u.momo]), total: ["Total", p.n || 0, p.cash || 0, p.momo || 0] } });
+    if (ex.byCategory?.length) sections.push({ heading: "Dépenses du jour par catégorie", table: { cols: ["Catégorie", "Montant (F)"], rows: ex.byCategory.map(x => [x.category, x.total]) } });
+    const notes = [];
+    if (p.late?.n) notes.push([`${p.late.n} paiement(s) de jours précédents saisis en retard (hors ligne), inclus`, (p.late.cash || 0) + (p.late.momo || 0)]);
+    if (p.cancelled?.n) notes.push([`${p.cancelled.n} paiement(s) sur des commandes annulées : vérifier le remboursement`, p.cancelled.v]);
+    if (notes.length) sections.push({ heading: "À vérifier", kv: notes });
+    return {
+        title: `${r.shop || S.shop_name || "Light Pressing"} — Clôture du ${frDay(c.day)}`,
+        subtitle: `Clôturée le ${new Date(c.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} par ${c.created_by}`,
+        sections
+    };
+}
+
+function printDoc(doc) {
+    const cell = v => typeof v === "number" ? `<td class="n">${esc(fmtN(v))}</td>` : `<td>${esc(v)}</td>`;
+    const body = doc.sections.map(s => `${s.heading ? `<h2>${esc(s.heading)}</h2>` : ""}
+      ${s.kv ? `<table class="kv">${s.kv.map(([k, v]) => `<tr><th>${esc(k)}</th>${cell(v)}</tr>`).join("")}</table>` : ""}
+      ${s.table ? `<table><thead><tr>${s.table.cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${s.table.rows.map(r => `<tr>${r.map(cell).join("")}</tr>`).join("")}</tbody>${s.table.total ? `<tfoot><tr>${s.table.total.map(cell).join("")}</tr></tfoot>` : ""}</table>` : ""}`).join("");
+    const w = window.open("", "_blank");
+    if (!w) return toast("Autorisez les fenêtres pour imprimer", "err");
+    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(doc.title)}</title>
+    <style>@page{size:A4;margin:14mm}body{font-family:system-ui,Arial,sans-serif;color:#1d2433;font-size:10.5pt}
+    h1{font-size:15pt;margin:0 0 2px;color:#0f3d2e}.sub{color:#666;font-size:9pt;margin-bottom:10px}
+    h2{font-size:11.5pt;margin:14px 0 4px;color:#0f3d2e;border-bottom:1.5px solid #3ab72a;padding-bottom:2px}
+    table{border-collapse:collapse;width:100%;margin:4px 0 6px;font-size:9.5pt}th,td{border:1px solid #c9d3cc;padding:3px 6px;text-align:left}
+    thead th{background:#eaf6e7}.kv th{width:60%;font-weight:500;background:#fafafa}td.n{text-align:right;white-space:nowrap}
+    tfoot td{font-weight:700;background:#f3f5f4}tr{break-inside:avoid}</style></head>
+    <body><h1>${esc(doc.title)}</h1><div class="sub">${esc(doc.subtitle || "")}</div>${body}</body></html>`);
     w.document.close();
-    w.print();
+    w.focus();
+    setTimeout(() => w.print(), 250);
+}
+
+async function downloadDoc(fmtName, doc, filename) {
+    if (fmtName === "pdf") return printDoc(doc);
+    if (!navigator.onLine) return toast("Pas de connexion Internet : l'export Excel/Word en a besoin. Le PDF marche hors ligne.", "err");
+    try {
+        const r = await fetch("/api/export/" + fmtName, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc, filename }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Export impossible");
+        const url = URL.createObjectURL(await r.blob());
+        const a = document.createElement("a");
+        a.href = url; a.download = `${filename}.${fmtName}`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        toast(fmtName === "xlsx" ? "Fichier Excel téléchargé" : "Fichier Word téléchargé", "ok");
+    } catch (e) { toast(e.message, "err") }
+}
+
+function exportReport(fmtName) {
+    if (!lastReport) return toast("Générez d'abord un rapport", "err");
+    downloadDoc(fmtName, reportDoc(lastReport), `rapport_${$("rp-from").value}_${$("rp-to").value}`);
 }
 
 /* ══════ SECTION 14d : JOURNAL D'ACTIVITÉS (P2.4) ═══════════════ */
@@ -2101,6 +2146,113 @@ async function savePrintLayout() {
     }
 }
 
+
+
+/* ══════ SECTION 14f : CLÔTURE DU JOUR (P4.0) ════════════════════ */
+
+let cashExpected = 0, CASH_CLOSING = null;
+
+function initCash() {
+    const canView = hasPerm("cash.view");
+    $("cash-day-wrap").style.display = canView ? "" : "none";
+    $("cash-history-card").style.display = canView ? "" : "none";
+    if (!$("cash-day").value) $("cash-day").value = localDay();
+    $("cash-day").max = localDay();
+    loadCash();
+    if (canView) loadCashHistory();
+}
+
+const cashStat = (v, l, sub, cls = "", id = "") => `<div class="stat-card ${cls}"><div class="lbl">${l}</div><div class="val"${id ? ` id="${id}"` : ""}>${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+const cashExportBtns = day => `<div class="export-btns">
+    <button class="btn-o btn-sm" onclick="exportClosing('${esc(day)}','pdf')">PDF</button>
+    <button class="btn-o btn-sm" onclick="exportClosing('${esc(day)}','xlsx')">Excel</button>
+    <button class="btn-o btn-sm" onclick="exportClosing('${esc(day)}','docx')">Word</button></div>`;
+
+async function loadCash() {
+    try {
+        const qs = hasPerm("cash.view") ? "?day=" + encodeURIComponent($("cash-day").value) : "";
+        const d = await api("/api/cash" + qs);
+        CASH_CLOSING = d.closing;
+        let h = "";
+        if (d.closing) {
+            const c = d.closing, r = c.report || {}, a = r.activity || {}, o = a.orders || {};
+            h += `<div class="cash-closed"><div><b>Journée du ${frDay(c.day)} clôturée</b> par ${esc(c.created_by)} le ${esc(new Date(c.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}.
+                Le rapport ci-dessous est figé.</div>${cashExportBtns(c.day)}</div>
+              <div class="rp-kpis mt-16">
+                ${cashStat(fmt(c.expected_cash), "Attendu en caisse", `${fmt(c.cash_in)} reçus − ${fmt(c.expenses_cash)} de dépenses`)}
+                ${cashStat(fmt(c.counted_cash), "Compté")}
+                ${cashStat((c.diff > 0 ? "+" : "") + fmt(c.diff), "Écart", c.note ? esc(c.note) : "", c.diff === 0 ? "pos" : "neg")}
+                ${cashStat(fmt(c.momo), "Mobile Money")}
+              </div>
+              <div class="rp-minor"><span>Commandes <b>${o.n || 0}</b> · ${fmt(o.ca || 0)}</span><span>Livrées <b>${a.delivered || 0}</b></span>
+                <span>Crédit <b>${a.credit?.n || 0}</b> (${fmt(a.credit?.v || 0)})</span><span>Annulées <b>${o.cancelled_n || 0}</b></span></div>`;
+            if (c.late_n) h += `<p class="card-sub">Inclut ${c.late_n} paiement(s) de jours précédents saisis hors ligne (${fmt(c.late_cash)} en espèces).</p>`;
+            if (d.after_close?.n) h += `<div class="alert-box mt-8">${d.after_close.n} paiement(s) (${fmt(d.after_close.v)}) reçus ce jour après la clôture : ils seront comptés dans la clôture suivante.</div>`;
+            $("cash-close-form").hidden = true;
+        } else {
+            const s = d.summary;
+            cashExpected = s.expected_cash;
+            h += `<div class="rp-kpis mt-8">
+                ${cashStat(fmt(s.cash), "Reçu en espèces", `${s.n} paiement${s.n > 1 ? "s" : ""}`)}
+                ${cashStat(fmt(s.expenses_cash), "Dépenses en espèces", s.expenses_other ? fmt(s.expenses_other) + " payées autrement" : "")}
+                ${cashStat(fmt(s.expected_cash), "Attendu dans la caisse", "", "hero", "cash-expected")}
+                ${cashStat(fmt(s.momo), "Reçu en Mobile Money")}
+              </div>`;
+            if (s.late.n) h += `<p class="card-sub">Dont ${s.late.n} paiement(s) de jours précédents pas encore clôturés (saisie hors ligne ou journée non clôturée) : ${fmt(s.late.cash)} en espèces.</p>`;
+            if (s.cancelled.n) h += `<div class="alert-box mt-8">${s.cancelled.n} paiement(s) (${fmt(s.cancelled.v)}) concernent des commandes annulées depuis : vérifiez s'ils ont été remboursés.</div>`;
+            h += `<h3 class="mt-16">Par caissier</h3><div style="overflow-x:auto"><table><thead><tr><th>Caissier</th><th class="text-right">Paiements</th><th class="text-right">Espèces</th><th class="text-right">Mobile Money</th></tr></thead><tbody>`;
+            h += s.byUser.map(u => `<tr><td>${esc(u.user)}</td><td class="text-right">${u.n}</td><td class="text-right">${fmt(u.cash)}</td><td class="text-right">${fmt(u.momo)}</td></tr>`).join("")
+                || `<tr><td colspan="4" class="text-center" style="padding:16px;color:var(--txt2)">Aucun paiement à clôturer</td></tr>`;
+            h += "</tbody></table></div>";
+            if (!d.can_close) h += `<p class="card-sub mt-8">${esc(d.reason || "")}</p>`;
+            $("cash-close-form").hidden = !d.can_close;
+        }
+        $("cash-content").innerHTML = h;
+        updateCashDiff();
+    } catch (e) { toast(e.message, "err") }
+}
+
+function updateCashDiff() {
+    const v = $("cash-counted").value, box = $("cash-diff");
+    if (v === "") { box.textContent = ""; box.className = "cash-diff"; return; }
+    const diff = Math.round(+v) - cashExpected;
+    box.textContent = diff === 0 ? "Pas d'écart" : "Écart : " + (diff > 0 ? "+" : "") + fmt(diff);
+    box.className = "cash-diff " + (diff === 0 ? "ok" : "bad");
+}
+
+async function closeCash() {
+    const counted = $("cash-counted").value;
+    if (counted === "") return toast("Saisissez le montant compté", "err");
+    const body = { counted_cash: +counted, note: $("cash-note").value.trim() };
+    if (hasPerm("cash.view")) body.day = $("cash-day").value;
+    if (!confirm("Clôturer la journée ? La caisse et le rapport du jour seront figés.")) return;
+    try {
+        await api("/api/cash/close", "POST", body);
+        $("cash-counted").value = ""; $("cash-note").value = "";
+        toast("Journée clôturée", "ok");
+        loadCash();
+        if (hasPerm("cash.view")) loadCashHistory();
+    } catch (e) { toast(e.message, "err") }
+}
+
+async function exportClosing(day, fmtName) {
+    try {
+        const c = CASH_CLOSING && CASH_CLOSING.day === day ? CASH_CLOSING : await api("/api/cash/report/" + encodeURIComponent(day));
+        downloadDoc(fmtName, closingDoc(c), "cloture_" + day);
+    } catch (e) { toast(e.message, "err") }
+}
+
+async function loadCashHistory() {
+    try {
+        const rows = await api("/api/cash/history");
+        let h = `<table><thead><tr><th>Jour</th><th>Par</th><th class="text-right">Attendu</th><th class="text-right">Compté</th><th class="text-right">Écart</th><th>Remarque</th><th></th></tr></thead><tbody>`;
+        if (!rows.length) h += `<tr><td colspan="7" class="text-center" style="padding:16px;color:var(--txt2)">Aucune clôture</td></tr>`;
+        rows.forEach(c => {
+            h += `<tr><td style="white-space:nowrap"><a href="#" onclick="$('cash-day').value='${esc(c.day)}';loadCash();scrollTo(0,0);return false">${frDay(c.day)}</a></td><td>${esc(c.created_by)}</td><td class="text-right">${fmt(c.expected_cash)}</td><td class="text-right">${fmt(c.counted_cash)}</td><td class="text-right" style="color:${c.diff === 0 ? "inherit" : "var(--danger)"}">${c.diff > 0 ? "+" : ""}${fmt(c.diff)}</td><td>${esc(c.note || "")}</td><td style="white-space:nowrap">${cashExportBtns(c.day)}</td></tr>`;
+        });
+        $("cash-history").innerHTML = h + "</tbody></table>";
+    } catch (e) { toast(e.message, "err") }
+}
 
 /* ══════ SECTION 15 : MODAL & ÉCOUTEURS GLOBAUX ══════════════════ */
 

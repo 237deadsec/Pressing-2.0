@@ -16,6 +16,7 @@ async function withPortal(req, o, created) {
   return o;
 }
 
+const { isDayClosed } = require('./cash');
 const router = Router();
 
 /* ── Saisie hors ligne : contrôles communs ──────────────────────────────
@@ -214,6 +215,9 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
   const o = await orderWithPayments(+req.params.id);
   if (!o) return fail(res, 'Commande introuvable', 404);
   if (o.status !== 'depose') return fail(res, 'Seules les commandes au statut "déposé" peuvent être modifiées');
+  // Journée clôturée : seul le gérant peut encore corriger une commande (tracé au journal).
+  if (req.user.role !== 'gerant' && await isDayClosed(o.day))
+    return fail(res, `Journée du ${o.day} clôturée : seul le gérant peut modifier cette commande`, 409);
 
   const b = req.body || {};
   const u = req.user;
