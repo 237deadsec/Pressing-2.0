@@ -100,6 +100,7 @@ app.use('/api/portal', portalRouter);
 app.use('/api/offline', require('./src/routes/sync')); // mode hors ligne : /snapshot, /sync               // espace client : /login, /me, /push
 app.use('/api/cash', cashRouter);                   // /, /history, /report/:day, /close (P4.0)
 app.use('/api/export', require('./src/routes/export')); // /xlsx, /docx
+app.use('/api/reminders', require('./src/routes/reminders')); // commandes prêtes non retirées (P4.8)
 
 /* ══════════════════════════════════════════════════════════════════
    HTML / PWA / SPA ROUTES

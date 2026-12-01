@@ -35,7 +35,8 @@ let U = null,
     // Espace insécable classique : la police ne dessine pas l'espace fine (U+202F) de fr-FR.
     fmt = t => (t || 0).toLocaleString("fr-FR").replace(/\u202f/g, "\u00a0") + "\u00a0F",
     // Numéro WhatsApp : uniquement des chiffres, sinon un numéro saisi avec " sortait de l'attribut href.
-    waPhone = t => String(t ?? "").replace(/\D/g, ""),
+    // Numéro camerounais saisi sans indicatif (9 chiffres) : wa.me exige l'indicatif 237.
+    waPhone = t => { const d = String(t ?? "").replace(/\D/g, ""); return d.length === 9 ? "237" + d : d },
     esc = t => String(t ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"),
     api = async (t, e = {}, data) => {
         // Accepte aussi la forme api(url, "POST", données) utilisée par les écrans
@@ -159,6 +160,12 @@ let PAGES = [{
     label: "Commandes",
     perm: "orders.view"
 }, {
+    id: "pickup",
+    icon: "bell",
+    group: "Comptoir",
+    label: "À retirer",
+    perm: "orders.view"
+}, {
     id: "clients",
     icon: "users",
     group: "Comptoir",
@@ -272,7 +279,8 @@ const ICONS = {
     "check": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
     "arrow": '<path d="M5 12h14M13 6l6 6-6 6"/>',
     "trend": '<path d="m3 17 6-6 4 4 8-8M15 7h6v6"/>',
-    "box": '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>'
+    "box": '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+    "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'
 };
 const icon = (n, cls = "svg-i") => ICONS[n] ? `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>` : `<span class="nav-emoji" aria-hidden="true">${esc(n || "")}</span>`;
 
@@ -343,7 +351,7 @@ function nav(e) {
     const pg = $("p-" + e), h2 = pg && pg.querySelector(".card h2");
     if (h2 && meta && h2.textContent.trim().startsWith(meta.label)) h2.classList.add("dup-title");
     $$("#tabbar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === e));
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash(), "pickup" === e && loadPickup()
 }
 
 // Bordure sous la barre du haut dès qu'on fait défiler.
@@ -408,13 +416,19 @@ function niceTicks(max, target = 4) {
     return { top, ticks };
 }
 
+// Compteur animé : part de la valeur affichée avant (0 au premier affichage),
+// pour que l'actualisation en direct fasse « rouler » les chiffres qui changent.
 function countUp(el, to, suffix = "") {
-    if (REDUCED_MOTION || DASH_SEEN || !to) { el.textContent = fmtN(to); if (suffix) el.insertAdjacentHTML("beforeend", `<small>${suffix}</small>`); return; }
-    const t0 = performance.now(), d = 700;
+    if (!el) return;
+    const from = el.dataset.v !== undefined ? +el.dataset.v : 0;
+    el.dataset.v = to || 0;
+    const paint = v => { el.textContent = fmtN(v); if (suffix) el.insertAdjacentHTML("beforeend", `<small>${suffix}</small>`); };
+    if (REDUCED_MOTION || from === (to || 0)) return paint(to);
+    if (from !== 0) { const k = el.closest(".kpi"); k && (k.classList.remove("bump"), void k.offsetWidth, k.classList.add("bump")); }
+    const t0 = performance.now(), d = from ? 600 : 900;
     const step = now => {
         const k = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - k, 4);
-        el.textContent = fmtN(Math.round(to * e));
-        if (suffix) el.insertAdjacentHTML("beforeend", `<small>${suffix}</small>`);
+        paint(Math.round(from + (to - from) * e));
         if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -425,15 +439,29 @@ function goOrders(status) {
     nav("orders");
 }
 
-async function loadDashboard() {
+// Tableau de bord en direct : actualisé toutes les 60 s tant qu'il est affiché.
+let DASH_TIMER = null;
+function dashLive() {
+    clearInterval(DASH_TIMER);
+    DASH_TIMER = setInterval(() => {
+        if (currentPage !== "dashboard" || document.hidden) return;
+        loadDashboard(true);
+    }, 60000);
+}
+
+async function loadDashboard(live) {
     const h = new Date().getHours();
     $("dash-greet").textContent = (h < 12 ? "Bonjour" : h < 18 ? "Bon après-midi" : "Bonsoir") + (U && U.name ? ", " + U.name.split(" ")[0] : "");
     $("dash-date").textContent = "Voici l'activité du pressing aujourd'hui, " + new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) + ".";
+    dashLive();
+    if (!live) $("p-dashboard").classList.remove("dash-in"), void $("p-dashboard").offsetWidth, $("p-dashboard").classList.add("dash-in");
     if (!LAST_STATS) $("dash-stats").innerHTML = Array(4).fill('<div class="kpi"><div class="kpi-top"><span class="skel" style="width:60%">.</span></div><div class="kpi-val"><span class="skel" style="display:inline-block;width:70%">0</span></div><div class="kpi-foot"><span class="skel" style="width:50%">.</span></div></div>').join("");
     try {
         const t = await api("/api/stats");
         LAST_STATS = t;
-        renderKpis(t);
+        renderKpis(t, live);
+        const live_ = $("dash-live");
+        if (live_) live_.innerHTML = `<i></i> En direct · ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
         drawRevenueChart(t.days);
         renderPipeline(t.byStatus || []);
         renderPaidToday(t.paidToday || []);
@@ -445,7 +473,7 @@ async function loadDashboard() {
     }
 }
 
-function renderKpis(t) {
+function renderKpis(t, live) {
     const yest = t.days && t.days.length > 1 ? t.days[t.days.length - 2].ca : 0;
     let delta = "";
     if (yest > 0) {
@@ -460,12 +488,17 @@ function renderKpis(t) {
         <div class="kpi-foot">${o.foot}</div>
         ${o.click ? `<span class="go">${icon("arrow")}</span>` : ""}
       </${o.click ? "button" : "div"}>`;
-    $("dash-stats").innerHTML = [
+    const kpis = [
         { id: "ca", tone: "accent", icon: "trend", label: "Ventes du jour", foot: `${t.today.n} commande${t.today.n > 1 ? "s" : ""} · ${delta}`, click: canRep ? "nav('reports')" : "" },
-        { id: "ready", tone: "ok", icon: "check", label: "Prêtes à retirer", foot: t.ready ? "Le client peut passer les chercher" : "Rien en attente de retrait", click: "goOrders('pret')" },
+        { id: "ready", tone: "ok", icon: "check", label: "Prêtes à retirer", foot: t.ready ? "Relancer les clients par WhatsApp" : "Rien en attente de retrait", click: "nav('pickup')" },
         { id: "late", tone: t.late ? "danger" : "ok", alert: t.late > 0, icon: "clock", label: "En retard", foot: t.late ? "Date de retrait dépassée" : "Aucun retard, bravo", click: t.late ? "document.getElementById('dash-alerts-card').scrollIntoView({behavior:'smooth',block:'center'})" : "" },
         { id: "due", tone: due.v ? "warn" : "ok", icon: "wallet", label: "Reste à encaisser", foot: due.n ? `${due.n} commande${due.n > 1 ? "s" : ""} non soldée${due.n > 1 ? "s" : ""}` : "Tout est soldé", click: canCred ? "nav('creances')" : "" }
-    ].map(card).join("");
+    ];
+    // Actualisation en direct : on garde les cartes (et leurs chiffres) et on ne
+    // met à jour que le texte, pour que les compteurs roulent depuis l'ancienne valeur.
+    if (live && $("kv-ca")) {
+        kpis.forEach(o => { const el = document.querySelector(`[data-kpi="${o.id}"]`); if (!el) return; el.querySelector(".kpi-foot").innerHTML = o.foot; el.classList.toggle("alert", !!o.alert); el.className = el.className.replace(/tone-\w+/, "tone-" + o.tone); });
+    } else $("dash-stats").innerHTML = kpis.map(card).join("");
     countUp($("kv-ca"), t.today.ca, "F");
     countUp($("kv-ready"), t.ready);
     countUp($("kv-late"), t.late);
@@ -2277,6 +2310,73 @@ async function loadCashHistory() {
             h += `<tr><td style="white-space:nowrap"><a href="#" onclick="$('cash-day').value='${esc(c.day)}';loadCash();scrollTo(0,0);return false">${frDay(c.day)}</a></td><td>${esc(c.created_by)}</td><td class="text-right">${fmt(c.expected_cash)}</td><td class="text-right">${fmt(c.counted_cash)}</td><td class="text-right" style="color:${c.diff === 0 ? "inherit" : "var(--danger)"}">${c.diff > 0 ? "+" : ""}${fmt(c.diff)}</td><td>${esc(c.note || "")}</td><td style="white-space:nowrap">${cashExportBtns(c.day)}</td></tr>`;
         });
         $("cash-history").innerHTML = h + "</tbody></table>";
+    } catch (e) { toast(e.message, "err") }
+}
+
+
+/* ══════ SECTION 14g : COMMANDES PRÊTES NON RETIRÉES (P4.8) ═════════ */
+
+let PICKUP = null;
+
+async function loadPickup() {
+    const box = $("pickup-list");
+    try {
+        PICKUP = await api("/api/reminders");
+        const s = PICKUP.settings;
+        $("pickup-auto").checked = s.auto;
+        $("pickup-after").value = s.after; $("pickup-every").value = s.every; $("pickup-max").value = s.max;
+        $("pickup-settings").hidden = !hasPerm("settings.manage");
+        $("pickup-push-off").hidden = PICKUP.push_enabled;
+        const rows = PICKUP.orders;
+        const due = rows.reduce((a, o) => a + Math.max(0, o.balance), 0);
+        $("pickup-summary").innerHTML = rows.length
+            ? `<b>${rows.length}</b> commande${rows.length > 1 ? "s" : ""} prête${rows.length > 1 ? "s" : ""} · <b>${fmt(due)}</b> restant à encaisser`
+            : "";
+        if (!rows.length) { box.innerHTML = `<div class="empty">${icon("check")}<div>Tout le linge prêt a été retiré.</div></div>`; return; }
+        box.innerHTML = `<div style="overflow-x:auto"><table class="pickup-table"><thead><tr><th>Commande</th><th>Client</th><th class="text-right">Prête depuis</th><th class="text-right">Reste dû</th><th>Relances</th><th></th></tr></thead><tbody>${rows.map((o, i) => `
+          <tr class="${o.days >= (s.after || 3) ? "pickup-late" : ""}">
+            <td><a href="#" onclick="showOrder(${+o.id});return false"><b>${esc(o.code)}</b></a></td>
+            <td class="truncate">${esc(o.client_name)}<div class="card-sub">${esc(o.phone || "pas de numéro")}</div></td>
+            <td class="text-right"><span class="pickup-days">${o.days} j</span></td>
+            <td class="text-right">${o.balance > 0 ? fmt(o.balance) : '<span style="color:var(--success)">Soldé</span>'}</td>
+            <td class="card-sub">${o.reminders ? `${o.reminders} · dernière ${esc(o.last_channel === "push" ? "notification" : "WhatsApp")} le ${esc(new Date(o.last_reminder_at).toLocaleDateString("fr-FR"))}` : "aucune"}${o.push ? '<div><span class="badge badge-pret">notifications actives</span></div>' : ""}</td>
+            <td style="white-space:nowrap">
+              ${o.phone ? `<button class="btn btn-sm btn-wa" onclick="remindWhatsApp(${i})">${icon("message")} WhatsApp</button>` : ""}
+              ${o.push && PICKUP.push_enabled && hasPerm("orders.status") ? `<button class="btn-o btn-sm" onclick="remindPush(${i})">${icon("bell")} Notifier</button>` : ""}
+            </td>
+          </tr>`).join("")}</tbody></table></div>`;
+    } catch (e) { toast(e.message, "err") }
+}
+
+function pickupMessage(o) {
+    const shop = S.shop_name || "le pressing";
+    let m = `Bonjour ${o.client_name},\nVotre linge (commande ${o.code}) est prêt chez ${shop}`;
+    m += o.days > 1 ? ` depuis ${o.days} jours.` : ".";
+    if (o.balance > 0) m += `\nReste à régler : ${fmtN(o.balance)} F.`;
+    m += `\nNous vous attendons !`;
+    if (o.link) m += `\nSuivre vos commandes : ${o.link}`;
+    if (S.shop_phone) m += `\n${S.shop_phone}`;
+    return m;
+}
+
+async function remindWhatsApp(i) {
+    const o = PICKUP && PICKUP.orders[i];
+    if (!o) return;
+    window.open(`https://wa.me/${waPhone(o.phone)}?text=${encodeURIComponent(pickupMessage(o))}`, "_blank", "noopener");
+    try { await api(`/api/reminders/${+o.id}/whatsapp`, "POST", {}); loadPickup(); } catch (e) { toast(e.message, "err") }
+}
+
+async function remindPush(i) {
+    const o = PICKUP && PICKUP.orders[i];
+    if (!o) return;
+    try { await api(`/api/reminders/${+o.id}/push`, "POST", {}); toast("Notification envoyée à " + o.client_name, "ok"); loadPickup(); }
+    catch (e) { toast(e.message, "err") }
+}
+
+async function savePickupSettings() {
+    try {
+        await api("/api/reminders/settings", "PUT", { auto: $("pickup-auto").checked, after: +$("pickup-after").value, every: +$("pickup-every").value, max: +$("pickup-max").value });
+        toast("Réglages des relances enregistrés", "ok");
     } catch (e) { toast(e.message, "err") }
 }
 

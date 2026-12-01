@@ -396,6 +396,58 @@ describe('base vierge', () => {
     assert.equal(r.data.day, today, 'le caissier clôture seulement le jour même');
   });
 
+  test('relances des commandes prêtes non retirées (P4.8)', async () => {
+    const gerant = await login(srv.base, 'gerant', 'nouveau-mdp');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const ok = (r) => assert.equal(r.status, 200, JSON.stringify(r.data));
+    const item = (await gerant('GET', '/api/catalog')).data[0];
+    let r = await gerant('POST', '/api/orders', { client: 'Relance Test', phone: '699000088', payment: 'Crédit', type: 'article', items: [{ id: item.id, qty: 1 }] });
+    ok(r);
+    const o = r.data;
+    for (const status of ['traitement', 'pret']) ok(await gerant('PUT', `/api/orders/${o.id}/status`, { status }));
+    // Prête depuis 5 jours
+    await sql(name, "UPDATE status_history SET changed_at = now() - interval '5 days' WHERE order_id=$1 AND new_status='pret'", [o.id]);
+
+    r = await caissier('GET', '/api/reminders');
+    ok(r);
+    const row = r.data.orders.find((x) => x.id === o.id);
+    assert.ok(row, 'commande prête listée');
+    assert.equal(row.days, 5);
+    assert.equal(row.balance, o.total);
+    assert.equal(row.push, false);
+    assert.ok(row.link && /^https?:\/\//.test(row.link), 'lien de suivi pour le message WhatsApp');
+    assert.equal(r.data.push_enabled, false);
+
+    // Relance WhatsApp tracée
+    ok(await caissier('POST', `/api/reminders/${o.id}/whatsapp`, {}));
+    r = await caissier('GET', '/api/reminders');
+    const after = r.data.orders.find((x) => x.id === o.id);
+    assert.equal(after.reminders, 1);
+    assert.equal(after.last_channel, 'whatsapp');
+
+    // Notification impossible sans clés VAPID ; commande non prête refusée
+    r = await gerant('POST', `/api/reminders/${o.id}/push`, {});
+    assert.equal(r.status, 400);
+    r = await caissier('POST', '/api/reminders/999999/whatsapp', {});
+    assert.equal(r.status, 404);
+
+    // Réglages : gérant seulement, valeurs bornées
+    r = await caissier('PUT', '/api/reminders/settings', { auto: false });
+    assert.equal(r.status, 403);
+    r = await gerant('PUT', '/api/reminders/settings', { auto: true, after: 999, every: 0, max: 'x' });
+    ok(r);
+    assert.deepEqual(r.data, { auto: true, after: 60, every: 1, max: 3 });
+    r = await gerant('POST', '/api/reminders/run', {});
+    ok(r);
+    assert.equal(r.data.skipped, 'off', 'pas de tournée sans notifications configurées');
+
+    // Livrée : sort de la liste
+    ok(await gerant('POST', `/api/orders/${o.id}/pay`, { amount: o.total, method: 'Espèces' }));
+    ok(await gerant('PUT', `/api/orders/${o.id}/status`, { status: 'livre' }));
+    r = await caissier('GET', '/api/reminders');
+    assert.ok(!r.data.orders.some((x) => x.id === o.id));
+  });
+
   test('tables protégées par RLS (API publique de Supabase)', async () => {
     const { rows } = await sql(name, `SELECT relname FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace AND NOT relrowsecurity`);
     assert.deepEqual(rows, []);

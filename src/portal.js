@@ -123,17 +123,13 @@ const STATUS_TEXT = {
 // réponse, on attend donc les envois, mais jamais plus de PUSH_TIMEOUT_MS.
 const PUSH_TIMEOUT_MS = 4000;
 
-async function notifyStatus(order, status) {
+async function sendToPhone(phone, payloadObj) {
   if (!pushEnabled()) return { sent: 0, skipped: 'disabled' };
-  const key = phoneKey(order.phone);
+  const key = phoneKey(phone);
   if (!key) return { sent: 0, skipped: 'no-phone' };
   const subs = await qAll('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE phone_key=$1', [key]);
   if (!subs.length) return { sent: 0 };
-  const [title, body] = STATUS_TEXT[status] || ['Mise à jour', ''];
-  const payload = JSON.stringify({
-    title: `${title} · ${order.code}`, body, status, code: order.code,
-    url: '/client/#' + encodeURIComponent(order.code),
-  });
+  const payload = JSON.stringify(payloadObj);
   let sent = 0;
   await Promise.allSettled(subs.map(async (s) => {
     try {
@@ -155,6 +151,14 @@ async function notifyStatus(order, status) {
   return { sent };
 }
 
+async function notifyStatus(order, status) {
+  const [title, body] = STATUS_TEXT[status] || ['Mise à jour', ''];
+  return sendToPhone(order.phone, {
+    title: `${title} · ${order.code}`, body, status, code: order.code,
+    url: '/client/#' + encodeURIComponent(order.code),
+  });
+}
+
 // Ne doit jamais faire échouer la requête du personnel.
 async function notifyStatusSafe(order, status) {
   try { return await notifyStatus(order, status); }
@@ -165,5 +169,9 @@ module.exports = {
   CLIENT_COOKIE, CLIENT_SESSION_DAYS, phoneKey, SQL_PHONE_KEY, ensurePortalToken, newPortalToken,
   tokenPrint, PORTAL_TOKEN_RE, REVOKED, portalUrl,
   makeClientToken, readClientToken, readCookie, setClientCookie,
-  VAPID_PUBLIC_KEY, pushEnabled, notifyStatus: notifyStatusSafe, STATUS_TEXT,
+  VAPID_PUBLIC_KEY, pushEnabled, notifyStatus: notifyStatusSafe, STATUS_TEXT, baseUrl,
+  notifyCustom: async (phone, payload) => {
+    try { return await sendToPhone(phone, payload); }
+    catch (e) { console.error('[push]', e.message); return { sent: 0, error: true }; }
+  },
 };

@@ -281,6 +281,26 @@ test('clôture du jour : attendu calculé, écart à justifier, clôture défini
   await expect(page.locator('#cash-history')).toContainText('pourboire <i>client</i>');
 });
 
+test('linge prêt à retirer : liste, relance WhatsApp préparée et tracée', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  const cat = await api(page, 'GET', '/api/catalog');
+  const o = await api(page, 'POST', '/api/orders', { client: 'Ndzana <b>Relance</b>', phone: '677 88 99 00', payment: 'Crédit', type: 'article', items: [{ id: cat[0].id, qty: 1 }] });
+  for (const status of ['traitement', 'pret']) await api(page, 'PUT', `/api/orders/${o.id}/status`, { status });
+  await page.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; });
+  await nav(page, 'pickup');
+  const row = page.locator('#pickup-list tr', { hasText: 'Ndzana <b>Relance</b>' });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('aucune');
+  await row.getByRole('button', { name: /WhatsApp/ }).click();
+  const url = await page.evaluate(() => window.__opened[0]);
+  expect(url).toMatch(/^https:\/\/wa\.me\/237677889900\?text=/);
+  expect(decodeURIComponent(url)).toContain(o.code);
+  await expect(row).toContainText('dernière WhatsApp');
+  await expect(page.locator('#pickup-settings')).toBeVisible();
+  await page.reload();
+  expect(await visiblePages(page)).toEqual(['p-pickup']);
+});
+
 test('caissier : menus limités à ses droits, peut encaisser une commande', async ({ page }) => {
   await loginAs(page, 'caissier');
   const ids = await page.$$eval('#nav button', (bs) => bs.map((b) => b.dataset.page));

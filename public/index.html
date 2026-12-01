@@ -74,7 +74,7 @@
 
     <!-- DASHBOARD -->
     <div class="page" id="p-dashboard">
-      <div class="dash-hello"><div><h2 id="dash-greet">Bonjour</h2><p id="dash-date"></p></div></div>
+      <div class="dash-hello"><div><h2 id="dash-greet">Bonjour</h2><p id="dash-date"></p></div><span class="dash-live" id="dash-live" aria-live="off"></span></div>
       <div class="kpis" id="dash-stats"></div>
       <div class="dash-grid">
         <div>
@@ -268,6 +268,26 @@
           <button class="btn btn-sm" onclick="showSubModal()">+ Nouvel abonnement</button>
         </div>
         <div style="overflow-x:auto"><table><thead><tr><th>Client</th><th>Formule</th><th>Utilisé</th><th>Montant</th><th>Fin</th><th>Statut</th><th></th></tr></thead><tbody id="subs-body"></tbody></table></div>
+      </div>
+    </div>
+
+    <!-- COMMANDES PRÊTES NON RETIRÉES (P4.8) -->
+    <div class="page" id="p-pickup">
+      <div class="card">
+        <div class="card-head"><div><h2>Linge prêt à retirer</h2><div class="card-sub" id="pickup-summary"></div></div></div>
+        <p class="alert-box" id="pickup-push-off" hidden>Les notifications ne sont pas configurées sur le serveur : seule la relance WhatsApp est possible.</p>
+        <div id="pickup-list"></div>
+      </div>
+      <div class="card mt-16" id="pickup-settings" hidden>
+        <h3>Relance automatique par notification</h3>
+        <p class="card-sub">Pour les clients qui ont activé les notifications de leur espace client. Les autres se relancent avec le bouton WhatsApp.</p>
+        <div class="pickup-form">
+          <label class="check"><input type="checkbox" id="pickup-auto"> Activée</label>
+          <div class="form-group"><label for="pickup-after">Première relance après (jours)</label><input id="pickup-after" type="number" min="1" max="60"></div>
+          <div class="form-group"><label for="pickup-every">Puis tous les (jours)</label><input id="pickup-every" type="number" min="1" max="60"></div>
+          <div class="form-group"><label for="pickup-max">Au plus (relances)</label><input id="pickup-max" type="number" min="0" max="20"></div>
+          <button class="btn" onclick="savePickupSettings()">Enregistrer</button>
+        </div>
       </div>
     </div>
 
