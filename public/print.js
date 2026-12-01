@@ -21,7 +21,7 @@
 (function (global) {
   'use strict';
 
-  const PAPER = { A4: [210, 297], A5: [148, 210], T80: [80, 200] };
+  const PAPER = { A4: [210, 297], A5: [210, 148], T80: [80, 200] };
   const ORIENTATIONS = { A4: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
   const FORMATS = { bon: ['A5', 'A4', 'T80'], facture: ['A4', 'A5', 'T80'], recap: ['A4'], test: ['A4', 'A5', 'T80'] };
   const FORMAT_LABEL = { A4: 'A4 complet', A5: 'A5 (demi-A4)', T80: 'Ticket 80 mm' };
