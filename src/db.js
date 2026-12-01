@@ -69,7 +69,21 @@ async function createIndex(name, table, columns) {
   await q(`CREATE INDEX ${name} ON ${table}(${columns})`);
 }
 
+// Sur Vercel, plusieurs instances démarrent en même temps et lancent chacune
+// les migrations. Un verrou PostgreSQL les fait passer l'une après l'autre :
+// sans lui, deux « ALTER TABLE … ADD COLUMN » simultanés se marchent dessus.
 async function initDB() {
+  const c = await pool.connect();
+  try {
+    await c.query('SELECT pg_advisory_lock(7270011)');
+    await initDBUnlocked();
+  } finally {
+    await c.query('SELECT pg_advisory_unlock(7270011)').catch(() => {});
+    c.release();
+  }
+}
+
+async function initDBUnlocked() {
   await createTable('users', `CREATE TABLE users(
       id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('caissier','superviseur','gerant')),
@@ -118,6 +132,14 @@ async function initDB() {
   await addColumn('clients', 'notes', "TEXT DEFAULT ''");
   // P2.1 — catégories du catalogue
   await addColumn('catalog', 'category', "TEXT DEFAULT 'Divers'");
+
+  // Mode hors ligne : chaque opération saisie sans Internet porte un identifiant
+  // unique (client_uuid). Rejouée deux fois à la synchronisation, elle n'est
+  // enregistrée qu'une fois.
+  await addColumn('orders', 'client_uuid', 'TEXT UNIQUE');
+  await addColumn('orders', 'offline_at', 'TEXT');
+  await addColumn('payments', 'client_uuid', 'TEXT UNIQUE');
+  await addColumn('status_history', 'client_uuid', 'TEXT UNIQUE');
 
   await createIndex('ix_orders_track', 'orders', 'track_token');
   await createIndex('ix_orders_day', 'orders', 'day');

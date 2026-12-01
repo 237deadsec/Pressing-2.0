@@ -32,7 +32,7 @@ const RAW_INDEX = readPublic('index.html');
 const SW_JS = readPublic('sw.js') || '';
 // Scripts de l'application servis versionnés. print.js = rendu des bons et
 // factures (impression Epson), séparé d'app.js pour limiter les conflits.
-const SCRIPTS = ['app.js', 'print.js'];
+const SCRIPTS = ['offline.js', 'app.js', 'print.js'];
 const JS = Object.fromEntries(SCRIPTS.map((n) => [n, readPublic(n)]));
 // Feuilles de style servies et versionnées comme les scripts (même problème de cache).
 const CSS = {};
@@ -53,7 +53,7 @@ for (const n of SCRIPTS) {
   if (!INDEX_HTML) break;
   if (!INDEX_HTML.includes(tag)) { console.error(`[shell] balise ${n} introuvable dans index.html`); continue; }
   INDEX_HTML = INDEX_HTML.replace(tag,
-    (n === 'app.js' ? `<script>window.APP_VERSION=${JSON.stringify(APP_VERSION)};</script>\n` : '') +
+    (n === SCRIPTS[0] ? `<script>window.APP_VERSION=${JSON.stringify(APP_VERSION)};</script>\n` : '') +
     `<script src="/${n}?v=${APP_VERSION}"></script>`);
 }
 if (INDEX_HTML) INDEX_HTML = INDEX_HTML.replace(/href="\/css\/(tokens|app)\.css"/g, (_m, f) => `href="/css/${f}.css?v=${APP_VERSION}"`);

@@ -626,3 +626,27 @@ td .muted, .muted { color: var(--ink-3) }
 .cat-tile .cp .xp { margin-left: 6px; padding: 1px 6px; border-radius: 99px; font-style: normal; font-size: 10px; font-weight: 700; color: var(--warning); background: var(--warning-soft); vertical-align: 1px }
 .badge-xp { color: var(--warning); background: var(--warning-soft) }
 @media (max-width: 640px) { .pos-head { margin-bottom: var(--sp-4) } }
+
+/* ── Mode hors ligne : indicateur de connexion et saisies en attente (offline.js) ── */
+.net-pill { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface, #fff); color: var(--ink-2); font: inherit; font-size: var(--fs-xs);
+  font-weight: 600; cursor: pointer; white-space: nowrap }
+.net-pill[hidden] { display: none }
+.net-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok) }
+.net-pill.off { background: var(--warn-l); border-color: var(--warn); color: var(--ink) }
+.net-pill.off i { background: var(--warn) }
+.net-pill.sync i { background: var(--pri); animation: netpulse 1.2s ease-in-out infinite }
+.net-pill.warn { background: var(--err-l); border-color: var(--err); color: var(--ink) }
+.net-pill.warn i { background: var(--err) }
+@keyframes netpulse { 50% { opacity: .3 } }
+@media (prefers-reduced-motion: reduce) { .net-pill.sync i { animation: none } }
+.off-state { margin: 4px 0 8px }
+.off-small { font-size: var(--fs-xs) }
+.off-box { padding: 10px 12px; border-radius: 10px; background: var(--ok-l); margin: 10px 0 }
+.off-box ul { margin: 6px 0 0 18px }
+.off-list { list-style: none; padding: 0; margin: 6px 0 12px; display: grid; gap: 6px; max-height: 40vh; overflow: auto }
+.off-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 10px }
+.off-list li small { color: var(--ink-3) }
+.off-list li.err { border-color: var(--err); background: var(--err-l) }
+@media (max-width: 640px) { .net-pill span { max-width: 26vw; overflow: hidden; text-overflow: ellipsis } }
