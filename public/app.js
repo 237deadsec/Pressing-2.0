@@ -117,9 +117,11 @@ async function bootstrap(silent) {
             a && (CART = JSON.parse(a))
         } catch (t) {}
         renderCart();
-        // Raccourcis de l'appli installée (manifest) : /?page=neworder
+        // Raccourcis de l'appli installée (manifest) : /?page=neworder.
+        // Sinon on revient sur la page affichée avant le rafraîchissement (#orders, #commande-12).
         const want = new URLSearchParams(location.search).get("page");
-        nav(want && pageAllowed(want) ? want : homePage())
+        if (want && pageAllowed(want)) return nav(want);
+        if (!restoreFromHash()) nav(homePage())
     } catch (t) {
         // Premier chargement sans session : on montre le formulaire, sans message d'erreur.
         silent || toast(t.message, "err")
@@ -304,9 +306,32 @@ function buildNav() {
     $("cta-new").classList.toggle("hidden", !pageAllowed("neworder"));
 }
 
+/* La page affichée est gardée dans l'adresse (#orders, #commande-12) :
+   un rafraîchissement, une mise à jour automatique ou le bouton « retour »
+   ramènent au même endroit au lieu du tableau de bord. */
+let NAV_FROM_HISTORY = false;
+function setRoute(hash) {
+    if (NAV_FROM_HISTORY || location.hash === "#" + hash) return;
+    try { history.pushState(null, "", location.pathname + "#" + hash) } catch (_) {}
+}
+function restoreFromHash() {
+    let h = "";
+    try { h = decodeURIComponent(location.hash.slice(1)) } catch (_) {}
+    const m = /^commande-(\d+)$/.exec(h);
+    if (m && pageAllowed("orders")) { showOrder(+m[1]); return true; }
+    if (h && h !== "order-detail" && /^[a-z-]+$/.test(h) && $("p-" + h) && pageAllowed(h)) { nav(h); return true; }
+    return false;
+}
+window.addEventListener("popstate", () => {
+    if (!U || !PERMS) return;
+    NAV_FROM_HISTORY = true;
+    try { restoreFromHash() || nav(homePage()) } finally { NAV_FROM_HISTORY = false }
+});
+
 function nav(e) {
     // ".page" (classe) : l'ancien sélecteur "page" ciblait une balise <page> inexistante,
     // donc les vues précédentes ne se masquaient jamais et s'empilaient à l'écran.
+    if (e !== "order-detail") setRoute(e);
     currentPage = e, $$(".page").forEach(t => t.classList.remove("active"));
     window.scrollTo(0, 0);
     var t = $("p-" + e);
@@ -747,6 +772,7 @@ function statusLabel(t) {
 }
 
 async function showOrder(t) {
+    setRoute("commande-" + (+t));
     nav("order-detail"), $("order-detail-content").innerHTML = '<div class="loading"><span class="spinner"></span></div>';
     try {
         let a = await api("/api/orders/" + t);

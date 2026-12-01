@@ -44,3 +44,29 @@ test('sur mobile, le menu se referme et une seule vue reste affichée', async ({
   }
   await ctx.close();
 });
+
+test('un rafraîchissement garde la page affichée (et le détail de commande)', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  await page.click('#nav button[data-page="orders"]');
+  await expect(page).toHaveURL(/#orders$/);
+  await page.reload();
+  await expect.poll(() => visiblePages(page)).toEqual(['p-orders']);
+  await page.click('#nav button[data-page="expenses"]');
+  await page.reload();
+  await expect.poll(() => visiblePages(page)).toEqual(['p-expenses']);
+  // Détail d'une commande
+  const cat = await page.evaluate(() => CAT[0].id);
+  const r = await page.request.post('/api/orders', { data: { client: 'Refresh Test', phone: '690000002', payment: 'Espèces', type: 'article', items: [{ id: cat, qty: 1 }] } });
+  const id = (await r.json()).id;
+  await page.evaluate((i) => showOrder(i), id);
+  await expect(page).toHaveURL(new RegExp(`#commande-${id}$`));
+  await page.reload();
+  await expect.poll(() => visiblePages(page)).toEqual(['p-order-detail']);
+  await expect(page.locator('#order-detail-content')).toContainText('Refresh Test');
+  // Bouton retour du navigateur
+  await page.goBack();
+  await expect.poll(() => visiblePages(page)).toEqual(['p-expenses']);
+  // Page interdite dans l'adresse : on retombe sur l'accueil
+  await page.goto('/#zzz');
+  await expect.poll(async () => (await visiblePages(page)).length).toBe(1);
+});
