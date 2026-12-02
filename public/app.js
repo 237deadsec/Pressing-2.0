@@ -2355,7 +2355,7 @@ function pickupMessage(o) {
     if (o.balance > 0) m += `\nReste à régler : ${fmtN(o.balance)} F.`;
     m += `\nNous vous attendons !`;
     if (o.link) m += `\nSuivre vos commandes : ${o.link}`;
-    if (S.shop_phone) m += `\n${S.shop_phone}`;
+    if (S.shop_phone) m += `\nAppel / WhatsApp : ${S.shop_phone}`;
     return m;
 }
 

@@ -223,14 +223,8 @@ async function initDBUnlocked() {
 
   const hasCatalog = await q1('SELECT 1 FROM catalog LIMIT 1');
   if (!hasCatalog) {
-    const items = [
-      ['CHEMISE / H',1000,2000,'👔','Hauts'],['PANTALON',1000,2000,'👖','Bas'],['ROBE SIMPLE',2500,5000,'👗','Robes'],
-      ['COSTUME 2P',3000,6000,'🤵','Costumes'],['VESTE / H',2200,2500,'🧥','Hauts'],['JUPE SIMPLE',1000,2000,'👗','Bas'],
-      ['POLO',1000,2000,'👔','Hauts'],['MANTEAU SIMPLE',2500,5000,'🧥','Manteaux'],['DRAP HOUSSE',1000,2000,'🛏️','Linge maison'],
-      ['PAIRE DE CHAUSSURES',1500,3000,'👟','Accessoires'],['CRAVATE',1000,2000,'🎀','Accessoires'],['COSTUME ENFANT',2000,4000,'🧒','Costumes'],
-      ['RIDEAU',4000,8000,'🪟','Linge maison'],['PULL-OVER',1000,2000,'🧶','Hauts'],['COUVERTURE / CVLT',4500,9000,'🛏️','Linge maison']
-    ];
-    for (const [n, p, pe, i, c] of items) await q('INSERT INTO catalog(name,price,price_express,icon,category) VALUES($1,$2,$3,$4,$5)', [n, p, pe, i, c]);
+    // Grille officielle (voir src/catalogSeed.js), catégorie « Divers » comme en prod.
+    for (const [n, p, pe, i] of require('./catalogSeed')) await q('INSERT INTO catalog(name,price,price_express,icon,category) VALUES($1,$2,$3,$4,$5)', [n, p, pe, i, 'Divers']);
   }
 
   // P4.1 — dépenses. `day` = date locale de la boutique (comme orders.day).
@@ -309,7 +303,7 @@ async function initDBUnlocked() {
       [JSON.stringify(DEFAULT_LAYOUT)]);
   }
 
-  const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'(+237) 696 52 86 10 / 672 38 08 03', shop_niu:'', shop_rccm:'', shop_email:'',
+  const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'+237 6 89 42 37 71', shop_niu:'', shop_rccm:'', shop_email:'',
     kilo_price:'700', default_delay:'2', invoice_seq:'1', order_seq:'0',
     max_discount_percent:'100',
     invoice_format:'A4', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };
