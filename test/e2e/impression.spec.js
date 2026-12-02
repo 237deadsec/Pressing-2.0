@@ -59,14 +59,15 @@ test('bon de dépôt : A5 portrait par défaut, puis A5 paysage à la demande', 
   await modal(page).getByRole('button', { name: /Imprimer/ }).click();
   await diag(page, 'apres-impression');
   let p = await printed(page);
-  expect(p.css).toContain('size:148mm 210mm');
+  // A5 « portrait » = demi-A4 de l'Epson, engagé par le grand côté : 210 × 148 (01/12/2026).
+  expect(p.css).toContain('size:210mm 148mm');
   expect(p.text).toContain(o.code);
 
   await page.selectOption('#pd-orient', 'landscape');
   await expect(preview(page)).toHaveAttribute('data-orientation', 'landscape');
   await modal(page).getByRole('button', { name: /Imprimer/ }).click();
   p = await printed(page);
-  expect(p.css).toContain('size:210mm 148mm');
+  expect(p.css).toContain('size:148mm 210mm');
   expect([p.fmt, p.orient]).toEqual(['A5', 'landscape']);
 });
 
