@@ -628,12 +628,12 @@ describe('base existante (schéma de production)', () => {
   });
   after(async () => { if (srv) await srv.stop(); await dropDb(name); });
 
-  test('rattrapage 2026-12-04 : facture des commandes encaissées, numéro repris de la fiche', async () => {
+  test('rattrapage 2026-12-04 : facture des commandes déjà encaissées', async () => {
     const { rows } = await sql(name, 'SELECT id, phone, invoice_no, invoiced_at FROM orders WHERE id IN (1,2) ORDER BY id');
     assert.equal(rows[0].invoice_no, null, 'commande à crédit sans paiement : pas de facture');
     assert.equal(rows[1].invoice_no, 'FAC-00002');
     assert.equal(rows[1].invoiced_at, '2026-11-27T15:00:00.000Z');
-    assert.equal(rows[1].phone, '690000000');
+    assert.equal(rows[1].phone, '', 'le numéro de la fiche n\'est pas recopié (le nom seul ne prouve pas l\'identité)');
   });
 
   test('conserve les données existantes', async () => {

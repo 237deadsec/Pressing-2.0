@@ -10,6 +10,12 @@ const portal = require('../portal');
 // Lien de l'espace client du client de la commande (créé au premier passage).
 async function withPortal(req, o, created) {
   if (!o) return o;
+  // Lien personnel seulement si la commande porte le numéro de la fiche :
+  // une commande saisie au seul nom n'imprime pas le lien d'un client
+  // (le bon garde le lien de suivi de cette commande seule).
+  const c = o.client_id ? await q1('SELECT phone FROM clients WHERE id=$1', [o.client_id]) : null;
+  const key = portal.phoneKey(o.phone);
+  if (!c || !key || portal.phoneKey(c.phone) !== key) { o.portal_url = null; o.portal_link_new = false; return o; }
   const r = created || await portal.ensurePortalToken(o.client_id);
   o.portal_url = portal.portalUrl(req, r.token);
   o.portal_link_new = !!r.created;
@@ -85,7 +91,7 @@ async function createOrder(u, b, off = {}) {
     if (ex) return { order: await orderWithPayments(ex.id), duplicate: true, warnings };
   }
   const name = String(b.client || '').trim().slice(0, 100);
-  let phone = String(b.phone || '').trim().slice(0, 40);
+  const phone = String(b.phone || '').trim().slice(0, 40);
   if (!name) throw new OpError('Nom du client requis');
   if (!PAYMENT_MODES.includes(b.payment)) throw new OpError('Mode de paiement invalide');
   const type = b.type === 'kilo' ? 'kilo' : 'article';
@@ -147,9 +153,10 @@ async function createOrder(u, b, off = {}) {
     const cid = found
       ? found.id
       : (await client.query('INSERT INTO clients(name,phone) VALUES($1,$2) RETURNING id', [name, phone])).rows[0].id;
-    // Numéro oublié à la caisse : celui de la fiche client. Sans lui, la
-    // commande n'apparaissait ni dans l'espace client, ni dans les relances.
-    if (!portal.phoneKey(phone) && found && portal.phoneKey(found.phone)) phone = found.phone;
+    // Sans numéro, la commande est rattachée à la fiche (espace client,
+    // notifications et relances la retrouvent par la fiche) mais le numéro de
+    // la fiche n'est PAS recopié : un nom seul ne prouve pas l'identité, le
+    // bon imprimé ne doit montrer ni ce numéro ni le lien personnel.
 
     const when = at || new Date();
     const day = localDate(when);
@@ -368,7 +375,13 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    let invoice_no = o.invoice_no, delivered_at = o.delivered_at, invoiced_at = o.invoiced_at;
+    // Relecture verrouillée : un encaissement simultané (qui crée la facture)
+    // ou un autre poste ne peut pas être écrasé par la copie lue plus haut.
+    const cur = (await client.query('SELECT status, invoice_no, delivered_at, invoiced_at FROM orders WHERE id=$1 FOR UPDATE', [o.id])).rows[0];
+    if (!cur || cur.status !== o.status) throw new OpError('La commande vient de changer sur un autre poste : rouvrez-la et recommencez', 409);
+    if (st === 'annule' && cur.invoice_no && role !== 'gerant')
+      throw new OpError('Commande déjà encaissée et facturée : annulation réservée au gérant', 403);
+    let invoice_no = cur.invoice_no, delivered_at = cur.delivered_at, invoiced_at = cur.invoiced_at;
     if (st === 'livre') {
       delivered_at = delivered_at || now;
       if (!invoice_no) { invoice_no = await nextInvoiceNo(client); invoiced_at = now; }

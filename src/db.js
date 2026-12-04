@@ -402,18 +402,13 @@ async function initDBUnlocked() {
 
 /* Rattrapage du 2026-12-04 (une seule fois, dans une transaction) :
    1. factures déjà émises : date d'émission = date de retrait ;
-   2. commandes saisies sans numéro : numéro de la fiche client (espace
-      client, notifications et relances les retrouvent) ;
-   3. commandes déjà encaissées sans facture : facture créée, numérotée dans
+   2. commandes déjà encaissées sans facture : facture créée, numérotée dans
       l'ordre du premier paiement, datée de ce paiement. */
 async function backfill20261204() {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
     await c.query('UPDATE orders SET invoiced_at = delivered_at WHERE invoice_no IS NOT NULL AND invoiced_at IS NULL');
-    const phones = await c.query(`UPDATE orders o SET phone = cl.phone FROM clients cl
-      WHERE o.client_id = cl.id AND length(regexp_replace(COALESCE(o.phone,''), '\\D', '', 'g')) < 8
-        AND length(regexp_replace(COALESCE(cl.phone,''), '\\D', '', 'g')) >= 8`);
     const todo = (await c.query(`SELECT o.id, MIN(p.created_at) first_pay FROM orders o JOIN payments p ON p.order_id = o.id
       WHERE o.invoice_no IS NULL AND o.status <> 'annule' GROUP BY o.id HAVING SUM(p.amount) > 0
       ORDER BY MIN(p.created_at), o.id`)).rows;
@@ -423,9 +418,9 @@ async function backfill20261204() {
         ['FAC-' + String(parseInt(r.value)).padStart(5, '0'), o.first_pay, o.id]);
     }
     await c.query("INSERT INTO settings(key,value) VALUES('backfill_20261204',$1) ON CONFLICT(key) DO NOTHING",
-      [JSON.stringify({ at: new Date().toISOString(), phones: phones.rowCount, invoices: todo.length })]);
+      [JSON.stringify({ at: new Date().toISOString(), invoices: todo.length })]);
     await c.query('COMMIT');
-    if (phones.rowCount || todo.length) console.log(`[migration] ${todo.length} facture(s) créée(s), ${phones.rowCount} numéro(s) complété(s)`);
+    if (todo.length) console.log(`[migration] ${todo.length} facture(s) créée(s) pour des commandes déjà encaissées`);
   } catch (e) {
     await c.query('ROLLBACK').catch(() => {});
     throw e;

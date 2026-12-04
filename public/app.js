@@ -1311,7 +1311,7 @@ async function loadCreances() {
                 '<td class="text-right">' + fmt(c.total) + '</td>' +
                 '<td class="text-right">' + fmt(c.paid) + '</td>' +
                 '<td class="text-right" style="color:var(--warn);font-weight:600">' + fmt(c.due) + '</td>' +
-                '<td><button class="btn btn-sm" onclick="quickPayment(' + c.id + ',' + c.due + ',\'' + esc(c.name).replace(/'/g, "\\'") + '\')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button></td>' +
+                '<td><button class="btn btn-sm" data-name="' + esc(c.name) + '" onclick="quickPayment(' + (+c.id) + ',' + (+c.due) + ',this.dataset.name)"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button></td>' +
                 '</tr>';
         }).join("");
     } catch(t) {

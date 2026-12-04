@@ -35,6 +35,7 @@ const modal = (page) => page.locator('#generic-modal.open #generic-modal-body');
 const sheet = (page) => page.frameLocator('#generic-modal.open .print-preview-frame').locator('body');
 const today = () => new Date().toLocaleDateString('en-CA');
 let item;
+const portalKey = (p) => String(p || '').replace(/\D/g, '').slice(-9);
 
 test('encaissé à la caisse : facture créée tout de suite, visible et imprimable', async ({ page }) => {
   await loginAs(page, 'gerant');
@@ -104,7 +105,20 @@ test('créances : l\'encaissement rapide marche et facture la commande', async (
   expect(o.invoice_no).toMatch(/^FAC-/);
 });
 
-test('client enregistré puis commande saisie sans numéro : rattachée, suivie, relançable', async ({ page, browser }) => {
+test('créances : un nom de client piégé ne s\'exécute pas au clic sur Encaisser', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  const evil = "Zq7Créance');window.__pwned=1;//\" onmouseover=\"window.__pwned=2";
+  await api(page, 'POST', '/api/orders', { client: evil, phone: '690 66 66 66', payment: 'Crédit', type: 'article', items: [{ id: item, qty: 1 }] });
+  await nav(page, 'creances');
+  const row = page.locator('#creances-body tr', { hasText: "Zq7Créance" });
+  await row.hover();
+  await row.getByRole('button', { name: /Encaisser/ }).click();
+  await expect(modal(page)).toContainText(evil);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  await page.evaluate(() => closeModal());
+});
+
+test('client enregistré puis commande saisie sans numéro : rattachée, suivie, relançable, sans exposer son numéro', async ({ page, browser }) => {
   await loginAs(page, 'gerant');
   // Le gérant crée la fiche et envoie le lien avant le dépôt.
   const cl = await api(page, 'POST', '/api/clients', { name: 'Mbarga Suivi', phone: '+237 6 77 12 34 56' });
@@ -112,8 +126,10 @@ test('client enregistré puis commande saisie sans numéro : rattachée, suivie,
   // À la caisse, le nom seul (pas de numéro) ; payé comptant.
   const o = await api(page, 'POST', '/api/orders', { client: 'mbarga suivi', phone: '', payment: 'Espèces', type: 'article', items: [{ id: item, qty: 1 }] });
   expect(o.client_id).toBe(cl.id);
-  expect(o.phone).toBe('+237 6 77 12 34 56');
-  expect(o.portal_url).toBe(link);
+  // Le nom seul ne prouve pas l'identité : ni le numéro ni le lien personnel
+  // du client ne sont recopiés sur la commande (donc pas sur le bon imprimé).
+  expect(o.phone).toBe('');
+  expect(o.portal_url).toBeNull();
   // Même client, numéro écrit autrement : même fiche, pas de doublon.
   const o2 = await api(page, 'POST', '/api/orders', { client: 'Mbarga Suivi', phone: '677123456', payment: 'Crédit', type: 'article', items: [{ id: item, qty: 1 }] });
   expect(o2.client_id).toBe(cl.id);
@@ -144,7 +160,7 @@ test('client enregistré puis commande saisie sans numéro : rattachée, suivie,
   // Prête : elle apparaît dans les relances avec un numéro et le lien personnel.
   await api(page, 'PUT', `/api/orders/${o.id}/status`, { status: 'pret' });
   const r = (await api(page, 'GET', '/api/reminders')).orders.find((x) => x.id === o.id);
-  expect(r.phone).toBeTruthy();
+  expect(portalKey(r.phone)).toBe('699001122'); // numéro actuel de la fiche
   expect(r.link).toBe(link);
 });
 
