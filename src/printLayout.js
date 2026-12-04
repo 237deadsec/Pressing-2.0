@@ -4,7 +4,9 @@
 
    Formats retenus (décision d'Obam, 29/11/2026) :
    • A4 (210 × 297 mm), portrait — facture, récapitulatif ;
-   • A5 (148 × 210 mm, demi-A4), portrait ou paysage — bon, demi-facture ;
+   • A6 (105 × 148 mm, debout) : papier de l'Epson d'Obam (04/12/2026), bon et
+     facture par défaut ; si le document déborde, l'aperçu passe en A4 complet ;
+   • A5 (210 × 148 mm couché, ou 148 × 210 debout) ;
    • T80 : ticket de caisse 80 mm (imprimante thermique), hauteur selon le contenu.
 
    Deux styles :
@@ -21,13 +23,13 @@
    ══════════════════════════════════════════════════════════════════ */
 
 const FORMATS = {
-  bon: ['A5', 'A4', 'T80'],
-  facture: ['A4', 'A5', 'T80'],
+  bon: ['A6', 'A5', 'A4', 'T80'],
+  facture: ['A6', 'A5', 'A4', 'T80'],
 };
-const ORIENTATIONS = { A4: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
+const ORIENTATIONS = { A4: ['portrait'], A6: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
 
 const DEFAULT_LAYOUT = Object.freeze({
-  bon_format: 'A5',
+  bon_format: 'A6',
   bon_orientation: 'portrait',
   invoice_orientation: 'portrait',
   style: 'sobre',               // 'sobre' | 'couleur'
@@ -92,6 +94,6 @@ function normalizeLayout(input) {
   return out;
 }
 
-const normalizeInvoiceFormat = (f) => (FORMATS.facture.includes(f) ? f : 'A4');
+const normalizeInvoiceFormat = (f) => (FORMATS.facture.includes(f) ? f : 'A6');
 
 module.exports = { FORMATS, ORIENTATIONS, DEFAULT_LAYOUT, normalizeLayout, normalizeInvoiceFormat };
