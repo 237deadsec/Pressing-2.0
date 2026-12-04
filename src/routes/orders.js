@@ -42,6 +42,33 @@ function offlineTime(at) {
 // Une notification « commande prête » envoyée trois jours après n'aide personne.
 const freshEnough = (d) => !d || Date.now() - d.getTime() < 2 * 3600e3;
 
+/* Saisie hors ligne datée d'une journée déjà clôturée (appareil resté hors
+   ligne, ou date trafiquée) : la clôture reste figée, l'encaissement passe dans
+   la clôture suivante, marqué « en retard » (voir cash.js). On le signale aussi
+   tout de suite à la synchronisation. */
+async function warnClosedDay(at, warnings) {
+  if (!at) return;
+  const d = localDate(at);
+  if (await isDayClosed(d))
+    warnings.push(`Saisie datée du ${d}, journée déjà clôturée : elle compte dans la prochaine clôture, comme saisie en retard`);
+}
+
+/* Total qu'affichait la caisse hors ligne à l'heure `at` : prix du catalogue
+   à ce moment-là, d'après l'historique des prix. */
+async function totalAtTime(items, at, discount) {
+  const ids = items.map((i) => i.id);
+  const rows = await qAll(`SELECT DISTINCT ON (catalog_id) catalog_id, old_price, old_price_express FROM price_history
+    WHERE catalog_id = ANY($1) AND changed_at > $2 ORDER BY catalog_id, changed_at, id`, [ids, at.toISOString()]);
+  const old = new Map(rows.map((r) => [r.catalog_id, r]));
+  const sub = items.reduce((t, it) => {
+    const h = old.get(it.id);
+    if (!h) return t + it.price * it.qty;
+    const p = it.express && +h.old_price_express > 0 ? +h.old_price_express : +h.old_price || 0;
+    return t + p * it.qty;
+  }, 0);
+  return Math.max(0, sub - discount);
+}
+
 /* Repassage seul : la commande ne mélange pas les deux services (étapes et
    bons différents). Un article de repassage à 0 F n'a pas encore de tarif. */
 function checkServiceItem(service, c, unitPrice) {
@@ -113,13 +140,24 @@ async function createOrder(u, b, off = {}) {
 
   // Hors ligne : le montant encaissé est celui calculé à la caisse. Si les prix ont
   // changé entre-temps, on n'invente pas d'argent : on enregistre ce qui a été reçu.
+  // Un écart que l'historique des prix n'explique pas n'est pas cru : le total est
+  // enregistré comme encaissé, et l'écart apparaîtra à la clôture de caisse au lieu
+  // de devenir une dette du client.
   const at = off.at ? offlineTime(off.at) : null;
+  await warnClosedDay(at, warnings);
   let collected = total;
-  if (off.at && Number.isFinite(+off.expected_total) && +off.expected_total !== total) {
-    const exp = Math.max(0, Math.round(+off.expected_total));
-    warnings.push(`Total recalculé ${total} F au lieu de ${exp} F (prix modifiés pendant la coupure)` +
-      (exp > total ? ' : trop perçu à rendre au client' : ' : reste dû ajouté au solde du client'));
-    collected = Math.min(total, exp);
+  const announced = Math.round(+off.expected_total);
+  if (at && Number.isFinite(announced) && announced !== total) {
+    const exp = Math.max(0, announced);
+    const then = items ? await totalAtTime(items, at, discount) : null;
+    if (then === exp) {
+      warnings.push(`Total recalculé ${total} F au lieu de ${exp} F (prix modifiés pendant la coupure)` +
+        (exp > total ? ' : trop perçu à rendre au client' : ' : reste dû ajouté au solde du client'));
+      collected = Math.min(total, exp);
+    } else {
+      warnings.push(`Montant de la caisse (${exp} F) différent du tarif (${total} F) sans changement de prix : ` +
+        `${total} F enregistrés comme encaissés, vérifiez la caisse`);
+    }
   }
 
   const client = await pool.connect();
@@ -415,4 +453,4 @@ router.put('/:id/status', auth('orders.status', 'orders.cancel'), async (req, re
 });
 
 module.exports = router;
-Object.assign(module.exports, { createOrder, changeOrderStatus, advanceStage, withPortal, OpError, offlineTime, UUID_RE });
+Object.assign(module.exports, { createOrder, changeOrderStatus, advanceStage, withPortal, OpError, offlineTime, warnClosedDay, UUID_RE });
