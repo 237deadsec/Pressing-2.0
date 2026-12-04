@@ -253,7 +253,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
     const lines = [];
     if (L.show_address && S.shop_address) lines.push(h(S.shop_address));
     const contact = [];
-    if (L.show_phone && S.shop_phone) contact.push('Tél. ' + h(S.shop_phone));
+    if (L.show_phone && S.shop_phone) contact.push('Tél. / WhatsApp ' + h(S.shop_phone));
     if (L.show_email && S.shop_email) contact.push(h(S.shop_email));
     if (contact.length) lines.push(contact.join(' · '));
     const legal = [];
