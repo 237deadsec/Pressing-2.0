@@ -81,12 +81,12 @@ let U = null,
         throw Object.assign(new Error(e.error || "Erreur"), { status: t.status })
     };
 
-let SEARCH_RESULTS = [], USERS_LIST = [], SWR_PAUSE = 0;
+let SEARCH_RESULTS = [], USERS_LIST = [], SWR_PAUSE = 0, CLIENT_DETAIL_SEQ = 0;
 
 // Réaffiche l'écran courant quand des données plus récentes sont arrivées
 // (elles sont alors servies par LIVE, sans nouvel appel au serveur).
 function refreshPage(p) {
-    const f = { dashboard: () => loadDashboard(true), orders: loadOrders, clients: loadClients, creances: loadCreances,
+    const f = { dashboard: () => loadDashboard(true), orders: loadOrders, clients: () => $("client-detail-card").style.display === "none" && loadClients(), creances: loadCreances,
         pickup: loadPickup, invoices: loadInvoices, expenses: loadExpenses, cash: loadCash }[p];
     if (f && !document.querySelector(".modal-overlay.open")) f();
 }
@@ -1100,9 +1100,12 @@ async function submitEditOrder(orderId) {
 var CLIENTS_LIST = [];
 
 async function loadClients() {
+    const seq = CLIENT_DETAIL_SEQ;
     try {
         CLIENTS_LIST = await api("/api/clients");
         renderClientsTable();
+        // Une fiche ouverte pendant le chargement de la liste reste affichée.
+        if (seq !== CLIENT_DETAIL_SEQ) return;
         $("clients-list-card").style.display = "";
         $("client-detail-card").style.display = "none";
         // Show add-client button for superviseur/gerant only
@@ -1171,6 +1174,7 @@ function backToClientsList() {
 }
 
 async function showClientDetail(id) {
+    CLIENT_DETAIL_SEQ++;
     try {
         var c = await api("/api/clients/" + id);
         $("clients-list-card").style.display = "none";
