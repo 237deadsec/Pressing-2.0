@@ -448,6 +448,90 @@ describe('base vierge', () => {
     assert.ok(!r.data.orders.some((x) => x.id === o.id));
   });
 
+  test('repassage seul : tarifs par taille, étapes détachage puis repassage, suivi client', async () => {
+    const gerant = await login(srv.base, 'gerant', 'nouveau-mdp');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const ok = (r) => assert.equal(r.status, 200, JSON.stringify(r.data));
+    let r = await gerant('GET', '/api/catalog');
+    ok(r);
+    const iron = r.data.filter((c) => c.category === 'Repassage');
+    assert.equal(iron.length, 5, 'tarifs de repassage créés');
+    assert.ok(iron.every((c) => c.price === 0), 'à 0 F tant que le gérant ne les a pas fixés');
+    const small = iron.find((c) => /PETITE PIÈCE/.test(c.name));
+    const spot = iron.find((c) => /^DÉTACHAGE/.test(c.name));
+    const clean = r.data.find((c) => c.category !== 'Repassage' && c.price > 0);
+
+    // Tarif non fixé : refusé
+    r = await caissier('POST', '/api/orders', { client: 'Repassage Test', phone: '699000077', payment: 'Espèces', type: 'article', service: 'repassage', items: [{ id: small.id, qty: 2 }] });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /Tarif .* à définir/);
+
+    ok(await gerant('PUT', `/api/catalog/${small.id}`, { name: small.name, price: 300, price_express: 600, icon: small.icon, category: 'Repassage' }));
+    ok(await gerant('PUT', `/api/catalog/${spot.id}`, { name: spot.name, price: 500, price_express: 0, icon: spot.icon, category: 'Repassage' }));
+
+    // Les deux services ne se mélangent pas
+    r = await caissier('POST', '/api/orders', { client: 'Repassage Test', phone: '699000077', payment: 'Espèces', type: 'article', service: 'repassage', items: [{ id: clean.id, qty: 1 }] });
+    assert.equal(r.status, 400);
+    r = await caissier('POST', '/api/orders', { client: 'Repassage Test', phone: '699000077', payment: 'Espèces', type: 'article', items: [{ id: small.id, qty: 1 }] });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /bon de repassage séparé/);
+    r = await caissier('POST', '/api/orders', { client: 'Repassage Test', phone: '699000077', payment: 'Espèces', type: 'kilo', service: 'repassage', weight: 2 });
+    assert.equal(r.status, 400);
+
+    // Vêtements tachés : déposé → détachage → repassage → prêt → livré
+    r = await caissier('POST', '/api/orders', { client: 'Repassage Test', phone: '699000077', payment: 'Espèces', type: 'article', service: 'repassage', stained: true,
+      items: [{ id: small.id, qty: 2 }, { id: spot.id, qty: 1 }] });
+    ok(r);
+    const o = r.data;
+    assert.equal(o.service, 'repassage');
+    assert.equal(o.stained, true);
+    assert.equal(o.total, 1100);
+    assert.ok(o.portal_url, 'lien de l\'espace client créé');
+
+    r = await caissier('PUT', `/api/orders/${o.id}/stage`, { stage: 'repassage' });
+    assert.equal(r.status, 400, 'pas de détachage avant le début du traitement');
+    r = await caissier('PUT', `/api/orders/${o.id}/status`, { status: 'traitement' });
+    ok(r);
+    assert.equal(r.data.stage, 'detachage');
+    r = await caissier('GET', `/api/track/${o.track_token}`);
+    ok(r);
+    assert.equal(r.data.service, 'repassage');
+    assert.equal(r.data.stage, 'detachage');
+    assert.deepEqual(r.data.history.map((h) => h.status), ['depose', 'detachage']);
+
+    r = await caissier('PUT', `/api/orders/${o.id}/stage`, { stage: 'repassage' });
+    ok(r);
+    assert.equal(r.data.stage, 'repassage');
+    assert.equal(r.data.status, 'traitement');
+    r = await caissier('PUT', `/api/orders/${o.id}/stage`, { stage: 'repassage' });
+    assert.equal(r.status, 400, 'déjà au repassage');
+    r = await caissier('GET', `/api/track/${o.track_token}`);
+    assert.deepEqual(r.data.history.map((h) => h.status), ['depose', 'detachage', 'repassage']);
+
+    for (const status of ['pret', 'livre']) ok(await caissier('PUT', `/api/orders/${o.id}/status`, { status }));
+
+    // Sans taches : le traitement commence directement au repassage
+    r = await caissier('POST', '/api/orders', { client: 'Repassage Test', phone: '699000077', payment: 'Crédit', type: 'article', service: 'repassage', items: [{ id: small.id, qty: 1 }] });
+    ok(r);
+    const o2 = r.data;
+    r = await caissier('PUT', `/api/orders/${o2.id}/status`, { status: 'traitement' });
+    assert.equal(r.data.stage, 'repassage');
+
+    // Filtre de la page Repassage
+    r = await caissier('GET', '/api/orders?service=repassage');
+    ok(r);
+    assert.ok(r.data.orders.length >= 2 && r.data.orders.every((x) => x.service === 'repassage'));
+    r = await caissier('GET', '/api/orders?service=nettoyage');
+    assert.ok(r.data.orders.every((x) => x.service === 'nettoyage'));
+
+    // Édition : le panier reste du repassage
+    ok(await caissier('PUT', `/api/orders/${o2.id}/status`, { status: 'pret' }));
+    r = await gerant('POST', '/api/orders', { client: 'Repassage Test', phone: '699000077', payment: 'Crédit', type: 'article', service: 'repassage', items: [{ id: small.id, qty: 1 }] });
+    ok(r);
+    r = await gerant('PUT', `/api/orders/${r.data.id}`, { items: [{ id: clean.id, qty: 1 }] });
+    assert.equal(r.status, 400);
+  });
+
   test('tables protégées par RLS (API publique de Supabase)', async () => {
     const { rows } = await sql(name, `SELECT relname FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace AND NOT relrowsecurity`);
     assert.deepEqual(rows, []);

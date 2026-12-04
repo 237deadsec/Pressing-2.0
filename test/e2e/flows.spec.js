@@ -298,7 +298,7 @@ test('linge prêt à retirer : liste, relance WhatsApp préparée et tracée', a
   await expect(row).toContainText('dernière WhatsApp');
   await expect(page.locator('#pickup-settings')).toBeVisible();
   await page.reload();
-  expect(await visiblePages(page)).toEqual(['p-pickup']);
+  await expect.poll(() => visiblePages(page)).toEqual(['p-pickup']);
 });
 
 test('caissier : menus limités à ses droits, peut encaisser une commande', async ({ page }) => {

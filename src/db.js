@@ -5,6 +5,15 @@ const { hashPwd } = require('./auth');
 const { IS_PROD } = require('./config');
 const { DEFAULT_LAYOUT } = require('./printLayout');
 
+// Repassage seul, par taille de pièce (catégorie « Repassage » du catalogue).
+const IRONING_SEED = [
+  ['REPASSAGE PETITE PIÈCE (chemise, polo, jupe)', '👕'],
+  ['REPASSAGE PIÈCE MOYENNE (pantalon, robe simple, pagne)', '👖'],
+  ['REPASSAGE GRANDE PIÈCE (costume, boubou, robe longue)', '🤵'],
+  ['REPASSAGE TRÈS GRANDE PIÈCE (drap, rideau, nappe)', '🛏️'],
+  ['DÉTACHAGE (par vêtement taché)', '🧽'],
+];
+
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
   'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'push_subscriptions', 'cash_closings', 'order_reminders'];
 
@@ -283,6 +292,22 @@ async function initDBUnlocked() {
     endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_ok_at TIMESTAMPTZ
   )`)) await q('CREATE INDEX ix_push_phone ON push_subscriptions(phone_key)');
+
+  // Repassage seul (voir SERVICES dans src/config.js). Colonnes ajoutées avec
+  // une valeur par défaut : les commandes existantes restent « nettoyage ».
+  await addColumn('orders', 'service', "TEXT NOT NULL DEFAULT 'nettoyage' CHECK(service IN ('nettoyage','repassage'))");
+  await addColumn('orders', 'stained', 'BOOLEAN NOT NULL DEFAULT false');
+  await addColumn('orders', 'stage', "TEXT CHECK(stage IN ('detachage','repassage'))");
+  // Tarifs du repassage par taille, créés une seule fois et à 0 F : le gérant
+  // fixe les prix dans le Catalogue (une commande refuse un article à 0 F).
+  // Supprimés ou renommés ensuite, ils ne reviennent pas.
+  if (!(await q1("SELECT 1 FROM settings WHERE key='ironing_seeded'"))) {
+    if (!(await q1("SELECT 1 FROM catalog WHERE category='Repassage' LIMIT 1"))) {
+      for (const [n, i] of IRONING_SEED)
+        await q("INSERT INTO catalog(name,price,price_express,icon,category) VALUES($1,0,0,$2,'Repassage')", [n, i]);
+    }
+    await q("INSERT INTO settings(key,value) VALUES('ironing_seeded','1') ON CONFLICT(key) DO NOTHING");
+  }
 
   // Supabase expose le schéma public par son API REST (clé anon). RLS sans
   // policy = aucune ligne visible par cette API (mots de passe hachés,

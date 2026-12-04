@@ -111,6 +111,7 @@
             <div class="tabs" id="order-type-tabs">
               <button class="active" onclick="setOrderType('article')">Par article</button>
               <button onclick="setOrderType('kilo')">Au kilo</button>
+              <button onclick="setOrderType('repassage')">Repassage</button>
             </div>
             <label class="express-toggle" id="express-toggle" title="Applique les prix express du catalogue">
               <input type="checkbox" id="o-express" role="switch" onchange="setExpress(this.checked)">
@@ -127,6 +128,11 @@
 
           <!-- Articles -->
           <div id="article-section">
+            <label class="express-toggle hidden mb-8" id="stained-row" title="Le traitement commencera par le détachage">
+              <input type="checkbox" id="o-stained" role="switch">
+              <span class="sw" aria-hidden="true"></span>
+              <span><b>Vêtements tachés</b><small>Détachage avant le repassage</small></span>
+            </label>
             <div id="catalog-grid"></div>
           </div>
 
@@ -191,6 +197,15 @@
         </div>
         <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Client</th><th class="text-right">Total</th><th class="text-right">Solde</th><th>Étape</th><th>Déposée le</th><th></th></tr></thead><tbody id="orders-body"></tbody></table></div>
         <div class="pagination" id="orders-pag"></div>
+      </div>
+    </div>
+
+    <!-- REPASSAGE -->
+    <div class="page" id="p-ironing">
+      <div class="card">
+        <div class="card-head"><div><h2>Repassage</h2><div class="card-sub" id="ironing-tariffs"></div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-o btn-sm" onclick="loadIroning()">Actualiser</button><button class="btn btn-sm" onclick="newIroningOrder()">+ Nouveau repassage</button></div></div>
+        <div class="iron-board" id="ironing-board"></div>
       </div>
     </div>
 
@@ -578,6 +593,7 @@
 <script src="/print.js"></script>
 <script src="/offline.js"></script>
 <script src="/app.js"></script>
+<script src="/ironing.js"></script>
 <div id="update-banner" class="update-banner" role="status" hidden>
   <span>Une nouvelle version de l'application est disponible.</span>
   <button type="button" onclick="location.reload()">Mettre à jour</button>

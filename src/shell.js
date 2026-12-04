@@ -32,7 +32,7 @@ const RAW_INDEX = readPublic('index.html');
 const SW_JS = readPublic('sw.js') || '';
 // Scripts de l'application servis versionnés. print.js = rendu des bons et
 // factures (impression Epson), séparé d'app.js pour limiter les conflits.
-const SCRIPTS = ['offline.js', 'app.js', 'print.js'];
+const SCRIPTS = ['offline.js', 'app.js', 'print.js', 'ironing.js'];
 const JS = Object.fromEntries(SCRIPTS.map((n) => [n, readPublic(n)]));
 // Feuilles de style servies et versionnées comme les scripts (même problème de cache).
 const CSS = {};

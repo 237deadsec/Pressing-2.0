@@ -90,8 +90,11 @@ const STEPS=[
   {key:'pret',icon:'\u{2705}',label:'Prêt'},
   {key:'livre',icon:'\u{1F4E6}',label:'Livré'}
 ];
-const statusLabel=s=>({depose:'Déposé',traitement:'En traitement',pret:'Prêt à retirer',livre:'Livré',annule:'Annulé'})[s]||s;
-const statusIcon=s=>({depose:'\u{1F4E5}',traitement:'\u{1F504}',pret:'\u{2705}',livre:'\u{1F4E6}',annule:'\u{274C}'})[s]||'\u{1F4CB}';
+const statusLabel=s=>({depose:'Déposé',traitement:'En traitement',pret:'Prêt à retirer',livre:'Livré',annule:'Annulé',detachage:'Détachage',repassage:'Repassage'})[s]||s;
+const statusIcon=s=>({depose:'\u{1F4E5}',traitement:'\u{1F504}',pret:'\u{2705}',livre:'\u{1F4E6}',annule:'\u{274C}',detachage:'\u{1F9FD}',repassage:'\u{1F455}'})[s]||'\u{1F4CB}';
+// Repassage seul : l'étape « traitement » est le détachage puis le repassage.
+const stepsOf=d=>d.service==='repassage'?STEPS.map(x=>x.key==='traitement'?{key:'traitement',icon:d.stage==='detachage'?'\u{1F9FD}':'\u{1F455}',label:d.stage==='detachage'?'Détachage':'Repassage'}:x):STEPS;
+const curStatus=d=>d.service==='repassage'&&d.status==='traitement'?(d.stage==='detachage'?'detachage':'repassage'):d.status;
 const statusIdx=s=>STEPS.findIndex(x=>x.key===s);
 
 async function load(){
@@ -122,7 +125,7 @@ function render(d){
 
   // Status card
   html+=`<div class="card" style="text-align:center">
-    <div class="status-big status-${esc(d.status)}">${statusIcon(d.status)} ${statusLabel(d.status)}</div>
+    <div class="status-big status-${esc(d.status)}">${statusIcon(curStatus(d))} ${statusLabel(curStatus(d))}</div>
     <div style="margin-top:6px;font-size:.85rem;color:var(--txt2)">Commande <strong>${esc(d.code)}</strong></div>
     <div style="font-size:.8rem;color:var(--txt2)">${esc(d.client_name)}</div>
   </div>`;
@@ -131,7 +134,7 @@ function render(d){
   if(!cancelled){
     html+=`<div class="card"><h2>Progression</h2><div class="progress">
       <div class="bar" style="width:${barPct}%"></div>`;
-    STEPS.forEach((s,i)=>{
+    stepsOf(d).forEach((s,i)=>{
       const cls=i<idx?'done':i===idx?'active':'';
       html+=`<div class="step ${cls}"><div class="dot">${s.icon}</div><div class="label">${s.label}</div></div>`;
     });
