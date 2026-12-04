@@ -151,9 +151,16 @@ async function sendToPhone(phone, payloadObj) {
   return { sent };
 }
 
+// Numéro à prévenir : celui de la commande, sinon celui de la fiche client.
+async function orderPhone(order) {
+  if (phoneKey(order.phone) || !order.client_id) return order.phone;
+  const c = await q1('SELECT phone FROM clients WHERE id=$1', [order.client_id]);
+  return c && c.phone;
+}
+
 async function notifyStatus(order, status) {
   const [title, body] = STATUS_TEXT[status] || ['Mise à jour', ''];
-  return sendToPhone(order.phone, {
+  return sendToPhone(await orderPhone(order), {
     title: `${title} · ${order.code}`, body, status, code: order.code,
     url: '/client/#' + encodeURIComponent(order.code),
   });

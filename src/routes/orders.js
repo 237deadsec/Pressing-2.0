@@ -2,7 +2,7 @@ const { Router } = require('../router');
 const crypto = require('crypto');
 const { pool, q, q1, qAll } = require('../db');
 const { fail, hasPermission, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE, TRANSITIONS, CANCELLABLE } = require('../config');
-const { getS, logActivity, orderWithPayments, nextOrderCode, nextInvoiceNo } = require('../helpers');
+const { getS, logActivity, orderWithPayments, nextOrderCode, nextInvoiceNo, issueInvoice } = require('../helpers');
 const { auth } = require('../middleware');
 const { localDate } = require('../config');
 const portal = require('../portal');
@@ -42,6 +42,24 @@ function offlineTime(at) {
 // Une notification « commande prête » envoyée trois jours après n'aide personne.
 const freshEnough = (d) => !d || Date.now() - d.getTime() < 2 * 3600e3;
 
+/* Fiche client d'une commande saisie à la caisse.
+   Le numéro est la vraie clé (« 6 89 42 37 71 » = « +237689423771 ») : même
+   numéro et même nom → même fiche, même si le numéro est écrit autrement.
+   Sans numéro : la fiche de ce nom qui a un numéro, si elle est la seule
+   (sinon on ne devine pas : fiche sans numéro, ou nouvelle fiche). */
+async function findClient(db, name, phone) {
+  const rows = (await db.query('SELECT id, phone FROM clients WHERE lower(name)=lower($1) ORDER BY id LIMIT 50', [name])).rows;
+  const key = portal.phoneKey(phone);
+  if (key) {
+    return rows.find((r) => r.phone === phone)
+      || rows.find((r) => portal.phoneKey(r.phone) === key)
+      || null;
+  }
+  const withPhone = rows.filter((r) => portal.phoneKey(r.phone));
+  if (withPhone.length === 1) return withPhone[0];
+  return rows.find((r) => !String(r.phone || '').trim()) || null;
+}
+
 /**
  * Crée une commande. Utilisé par POST /api/orders et par la synchronisation.
  * off = { uuid, at, code, track_token, expected_total } (tous facultatifs).
@@ -55,7 +73,7 @@ async function createOrder(u, b, off = {}) {
     if (ex) return { order: await orderWithPayments(ex.id), duplicate: true, warnings };
   }
   const name = String(b.client || '').trim().slice(0, 100);
-  const phone = String(b.phone || '').trim().slice(0, 40);
+  let phone = String(b.phone || '').trim().slice(0, 40);
   if (!name) throw new OpError('Nom du client requis');
   if (!PAYMENT_MODES.includes(b.payment)) throw new OpError('Mode de paiement invalide');
   const type = b.type === 'kilo' ? 'kilo' : 'article';
@@ -109,10 +127,13 @@ async function createOrder(u, b, off = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    let cr = await client.query('SELECT id FROM clients WHERE lower(name)=lower($1) AND phone=$2', [name, phone]);
-    const cid = cr.rows[0]
-      ? cr.rows[0].id
+    const found = await findClient(client, name, phone);
+    const cid = found
+      ? found.id
       : (await client.query('INSERT INTO clients(name,phone) VALUES($1,$2) RETURNING id', [name, phone])).rows[0].id;
+    // Numéro oublié à la caisse : celui de la fiche client. Sans lui, la
+    // commande n'apparaissait ni dans l'espace client, ni dans les relances.
+    if (!portal.phoneKey(phone) && found && portal.phoneKey(found.phone)) phone = found.phone;
 
     const when = at || new Date();
     const day = localDate(when);
@@ -140,9 +161,11 @@ async function createOrder(u, b, off = {}) {
     await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note) VALUES($1,NULL,$2,$3,$4,$5)',
       [orderId, 'depose', now, u.username, at ? 'Saisie hors ligne' : null]);
 
+    let paidNow = 0;
     if (b.payment !== 'Crédit') {
       if (collected > 0) await client.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
         [orderId, collected, b.payment, now, u.username]);
+      paidNow = collected;
     } else {
       const acompte = Math.max(0, Math.min(total, Math.round(+b.acompte || 0)));
       if (acompte > 0) {
@@ -150,7 +173,10 @@ async function createOrder(u, b, off = {}) {
         await client.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
           [orderId, acompte, aMethod, now, u.username]);
       }
+      paidNow = acompte;
     }
+    // Encaissé à la caisse : la facture existe tout de suite (liste des factures, impression).
+    if (paidNow > 0) await issueInvoice(client, orderId, now);
 
     await client.query('COMMIT');
     logActivity(u, 'create_order', 'order', orderId, `${code} — ${name} — ${total} FCFA${at ? ' (saisie hors ligne)' : ''}`);
@@ -295,7 +321,8 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
   if (st === 'annule') {
     if (!CANCELLABLE.includes(o.status)) throw new OpError('Impossible d\'annuler une commande ' + o.status);
     if (!hasPermission(role, 'orders.cancel')) throw new OpError('Annulation non autorisée pour votre rôle', 403);
-    if (o.invoice_no && role !== 'gerant') throw new OpError('Commande facturée : annulation réservée au gérant', 403);
+    // Argent déjà encaissé (donc facture émise) : seul le gérant annule.
+    if (o.invoice_no && role !== 'gerant') throw new OpError('Commande déjà encaissée et facturée : annulation réservée au gérant', 403);
   } else {
     if (!hasPermission(role, 'orders.status')) throw new OpError('Changement de statut non autorisé pour votre rôle', 403);
     const allowed = TRANSITIONS[o.status] || [];
@@ -314,12 +341,12 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    let invoice_no = o.invoice_no, delivered_at = o.delivered_at;
+    let invoice_no = o.invoice_no, delivered_at = o.delivered_at, invoiced_at = o.invoiced_at;
     if (st === 'livre') {
       delivered_at = delivered_at || now;
-      if (!invoice_no) invoice_no = await nextInvoiceNo(client);
+      if (!invoice_no) { invoice_no = await nextInvoiceNo(client); invoiced_at = now; }
     }
-    await client.query('UPDATE orders SET status=$1,delivered_at=$2,invoice_no=$3 WHERE id=$4', [st, delivered_at, invoice_no, o.id]);
+    await client.query('UPDATE orders SET status=$1,delivered_at=$2,invoice_no=$3,invoiced_at=$4 WHERE id=$5', [st, delivered_at, invoice_no, invoiced_at, o.id]);
     await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note,client_uuid) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [o.id, o.status, st, now, user.username, note, uuid]);
     await client.query('COMMIT');

@@ -5,10 +5,11 @@ const { auth } = require('../middleware');
 
 const router = Router();
 
-// Date locale (Douala) de la livraison, c'est-à-dire de l'émission de la facture.
-const INVOICE_DAY = `(o.delivered_at::timestamptz AT TIME ZONE '${APP_TZ.replace(/'/g, '')}')::date`;
+// Date locale (Douala) d'émission de la facture : premier encaissement, ou retrait
+// pour les factures plus anciennes.
+const INVOICE_DAY = `(COALESCE(o.invoiced_at, o.delivered_at)::timestamptz AT TIME ZONE '${APP_TZ.replace(/'/g, '')}')::date`;
 
-/* GET /api/invoices — historique des factures émises (commandes livrées).
+/* GET /api/invoices — factures émises (commandes encaissées ou retirées).
    Filtres : q (n° de facture, code, client, téléphone), from/to (AAAA-MM-JJ). */
 router.get('/', auth('orders.view'), async (req, res) => {
   const { q: search, from, to, page = '1' } = req.query;
@@ -22,9 +23,9 @@ router.get('/', auth('orders.view'), async (req, res) => {
   if (DATE_RE.test(to || '')) { w.push(`${INVOICE_DAY} <= $${++n}::date`); a.push(to); }
   const where = 'WHERE ' + w.join(' AND ');
   const limit = 50, pg = Math.max(1, parseInt(page) || 1), offset = (pg - 1) * limit;
-  const tot = await q1(`SELECT COUNT(*)::int c, COALESCE(SUM(o.total),0)::int amount FROM orders o ${where}`, a);
+  const tot = await q1(`SELECT COUNT(*)::int c, COALESCE(SUM(o.total) FILTER (WHERE o.status <> 'annule'),0)::int amount FROM orders o ${where}`, a);
   const rows = await qAll(`SELECT o.id, o.code, o.invoice_no, o.client_id, o.client_name, o.phone, o.total, o.status,
-      o.day, o.delivered_at, COALESCE(p.t,0)::int paid_total, (o.total - COALESCE(p.t,0))::int balance
+      o.day, o.delivered_at, COALESCE(o.invoiced_at, o.delivered_at) invoiced_at, COALESCE(p.t,0)::int paid_total, (o.total - COALESCE(p.t,0))::int balance
     FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
     ${where} ORDER BY o.invoice_no DESC LIMIT ${limit} OFFSET ${offset}`, a);
   res.json({ invoices: rows, total: tot.c, amount: tot.amount, page: pg, pages: Math.ceil(tot.c / limit) });

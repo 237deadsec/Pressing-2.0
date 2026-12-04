@@ -104,6 +104,18 @@ async function nextInvoiceNo(db = pool) {
   return 'FAC-' + String(parseInt(r.value)).padStart(5, '0');
 }
 
+/* Facture émise dès le premier encaissement (et au plus tard au retrait).
+   À appeler dans la transaction qui enregistre le paiement : la ligne de la
+   commande est verrouillée, deux encaissements simultanés ne créent qu'un
+   seul numéro. Une commande annulée ne reçoit pas de facture. */
+async function issueInvoice(db, orderId, at) {
+  const o = (await db.query('SELECT invoice_no, status FROM orders WHERE id=$1 FOR UPDATE', [orderId])).rows[0];
+  if (!o || o.invoice_no || o.status === 'annule') return o ? o.invoice_no : null;
+  const no = await nextInvoiceNo(db);
+  await db.query('UPDATE orders SET invoice_no=$1, invoiced_at=$2 WHERE id=$3', [no, at || new Date().toISOString(), orderId]);
+  return no;
+}
+
 // ── Permissions personnalisées (table settings) ─────────────────
 // Sur Vercel, plusieurs instances tournent en parallèle et chacune a sa
 // propre mémoire. On relit donc la ligne `permissions` en base dès que la
@@ -137,6 +149,7 @@ module.exports = {
   orderWithPayments,
   nextOrderCode,
   nextInvoiceNo,
+  issueInvoice,
   loadPermissions,
   ensureFreshPermissions,
 };

@@ -30,14 +30,18 @@ async function reminderSettings() {
   };
 }
 
+const PHONE = `COALESCE(NULLIF(trim(o.phone), ''), c.phone, '')`;
+
 // Commandes prêtes, avec la date de passage à « prêt » (dernier changement de statut).
 async function readyOrders() {
-  return qAll(`SELECT o.id, o.code, o.client_id, o.client_name, o.phone, o.total, o.track_token,
+  // Numéro : celui de la commande, sinon celui de la fiche client (commande saisie sans numéro).
+  return qAll(`SELECT o.id, o.code, o.client_id, o.client_name, ${PHONE} AS phone, o.total, o.track_token,
       COALESCE(p.t, 0)::int AS paid, (o.total - COALESCE(p.t, 0))::int AS balance,
       COALESCE(h.at, o.created_at) AS ready_at,
       COALESCE(r.n, 0)::int AS reminders, r.last_at AS last_reminder_at, r.last_channel,
-      (SELECT COUNT(*)::int FROM push_subscriptions s WHERE s.phone_key = ${portal.SQL_PHONE_KEY('o.phone')}) AS push_devices
+      (SELECT COUNT(*)::int FROM push_subscriptions s WHERE s.phone_key = ${portal.SQL_PHONE_KEY(PHONE)}) AS push_devices
     FROM orders o
+    LEFT JOIN clients c ON c.id = o.client_id
     LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id = o.id
     LEFT JOIN (SELECT order_id, MAX(changed_at) at FROM status_history WHERE new_status = 'pret' GROUP BY order_id) h ON h.order_id = o.id
     LEFT JOIN (SELECT DISTINCT ON (order_id) order_id, COUNT(*) OVER (PARTITION BY order_id) n, created_at last_at, channel last_channel
@@ -123,6 +127,31 @@ router.get('/', auth('orders.view'), async (req, res) => {
     });
   }
   res.json({ settings: cfg, push_enabled: portal.pushEnabled(), orders: out, today: localDate() });
+});
+
+/* GET /links — clients avec un numéro et une commande en cours dont le lien
+   de suivi n'a jamais été envoyé (commande encaissée directement, bon
+   imprimé sans cliquer sur WhatsApp…). Le lien est créé s'il manque. */
+router.get('/links', auth('orders.view'), async (req, res) => {
+  const rows = await qAll(`SELECT c.id, c.name, c.phone, COUNT(o.id)::int AS orders, MAX(o.code) AS last_code
+    FROM clients c JOIN orders o ON (o.client_id = c.id)
+    WHERE o.status IN ('depose','traitement','pret') AND c.portal_sent_at IS NULL
+      AND length(regexp_replace(COALESCE(c.phone,''), '\\D', '', 'g')) >= 8
+      AND (c.portal_token IS NULL OR c.portal_token NOT LIKE '!%')
+    GROUP BY c.id ORDER BY MAX(o.id) DESC LIMIT 300`);
+  const out = [];
+  for (const c of rows) {
+    const { token } = await portal.ensurePortalToken(c.id);
+    if (token) out.push({ id: c.id, name: c.name, phone: c.phone, orders: c.orders, last_code: c.last_code, url: portal.portalUrl(req, token) });
+  }
+  res.json({ clients: out });
+});
+
+/* POST /links/:clientId/sent — le lien a été envoyé (WhatsApp ouvert depuis la caisse) */
+router.post('/links/:clientId/sent', auth('orders.view'), async (req, res) => {
+  const c = await q1('UPDATE clients SET portal_sent_at = $1 WHERE id = $2 RETURNING id', [new Date().toISOString(), +req.params.clientId]);
+  if (!c) return fail(res, 'Client introuvable', 404);
+  res.json({ ok: true });
 });
 
 /* PUT /settings — réglages de la relance automatique (gérant) */

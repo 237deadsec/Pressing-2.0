@@ -1,7 +1,7 @@
 const { Router } = require('../router');
 const { pool, q1, qAll } = require('../db');
 const { fail, PAYMENT_METHODS } = require('../config');
-const { orderWithPayments, logActivity } = require('../helpers');
+const { orderWithPayments, logActivity, issueInvoice } = require('../helpers');
 const { auth } = require('../middleware');
 
 const router = Router();
@@ -34,8 +34,11 @@ async function addPayment(user, orderId, rawAmount, method, off = {}) {
     const balance = o.total - paid;
     if (balance <= 0) throw new OpError('Commande déjà intégralement réglée');
     actual = Math.min(amount, balance);
+    const when = (at || new Date()).toISOString();
     await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by,client_uuid) VALUES($1,$2,$3,$4,$5,$6)',
-      [o.id, actual, method, (at || new Date()).toISOString(), user.username, uuid]);
+      [o.id, actual, method, when, user.username, uuid]);
+    // Chaque encaissement : la facture existe (créée au premier paiement).
+    await issueInvoice(db, o.id, when);
     await db.query('COMMIT');
   } catch (e) {
     await db.query('ROLLBACK').catch(() => {});
