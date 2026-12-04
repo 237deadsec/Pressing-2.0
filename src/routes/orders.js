@@ -324,6 +324,8 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
     if (!hasPermission(role, 'orders.status')) throw new OpError('Changement de statut non autorisé pour votre rôle', 403);
     const allowed = TRANSITIONS[o.status] || [];
     if (!allowed.includes(st)) throw new OpError(`Transition ${o.status} → ${st} non autorisée. Transitions possibles : ${allowed.join(', ') || 'aucune'}`);
+    if (st === 'pret' && o.service === 'repassage' && o.stage === 'detachage')
+      throw new OpError('Terminez le détachage (passage au repassage) avant de marquer la commande prête');
     if (st === 'livre') {
       if (o.balance > 0 && role === 'caissier')
         throw new OpError(`Solde impayé : ${o.balance} F. Encaissez avant de livrer.`);

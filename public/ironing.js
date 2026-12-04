@@ -90,8 +90,17 @@ async function loadIroning() {
         tip.classList.toggle("alert-box", !tariffs.length || unpriced > 0);
     }
     try {
-        const [dep, trt, prt] = await Promise.all(["depose", "traitement", "pret"].map(st =>
-            api(`/api/orders?service=repassage&status=${st}`).then(r => (r.orders || []).filter(o => o.service === "repassage"))));
+        // La liste est paginée par 50 : on lit toutes les pages de chaque étape.
+        const all = async st => {
+            let out = [], page = 1, pages = 1;
+            do {
+                const r = await api(`/api/orders?service=repassage&status=${st}&page=${page}`);
+                out = out.concat((r.orders || []).filter(o => o.service === "repassage"));
+                pages = r.pages || 1;
+            } while (++page <= pages && page <= 40);
+            return out;
+        };
+        const [dep, trt, prt] = await Promise.all(["depose", "traitement", "pret"].map(all));
         const cols = [
             ["depose", "À commencer", dep],
             ["detachage", "Détachage", trt.filter(o => o.stage === "detachage")],
