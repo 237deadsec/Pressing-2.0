@@ -4,7 +4,7 @@
 
    Formats retenus (décision d'Obam, 29/11/2026) :
    • A4 (210 × 297 mm), portrait — facture, récapitulatif ;
-   • A6 (105 × 148 mm, debout) : papier de l'Epson d'Obam (04/12/2026), bon et
+   • A6 (210 × 105 mm, couché) : papier de l'Epson d'Obam (04/12/2026), bon et
      facture par défaut ; si le document déborde, l'aperçu passe en A4 complet ;
    • A5 (210 × 148 mm couché, ou 148 × 210 debout) ;
    • T80 : ticket de caisse 80 mm (imprimante thermique), hauteur selon le contenu.
