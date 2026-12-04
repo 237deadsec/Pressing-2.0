@@ -209,14 +209,18 @@ router.get('/', auth('orders.view'), async (req, res) => {
   if (DATE_RE.test(to || '')) { w.push(`day <= $${++n}`); a.push(to); }
   const limit = 50, offset = (Math.min(1e6, Math.max(1, parseInt(page, 10) || 1)) - 1) * limit;
   const where = w.length ? 'WHERE ' + w.join(' AND ') : '';
-  const total = await q1(`SELECT COUNT(*)::int c FROM orders ${where}`, a);
-  const rows = await qAll(`SELECT * FROM orders ${where} ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`, a);
+  // Montant payé lu avec la page (avant : une requête par commande, 50 allers-retours).
+  const [total, rows] = await Promise.all([
+    q1(`SELECT COUNT(*)::int c FROM orders ${where}`, a),
+    qAll(`SELECT o.*, COALESCE(p.t, 0)::int AS paid_total FROM (
+        SELECT * FROM orders ${where} ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}) o
+      LEFT JOIN LATERAL (SELECT SUM(amount) t FROM payments WHERE order_id = o.id) p ON true
+      ORDER BY o.id DESC`, a),
+  ]);
   for (const o of rows) {
     if (o.items && typeof o.items === 'string') o.items = JSON.parse(o.items);
     o.weight = o.weight ? Number(o.weight) : null;
-    const p = await q1('SELECT COALESCE(SUM(amount),0)::int t FROM payments WHERE order_id=$1', [o.id]);
-    o.paid_total = p.t;
-    o.balance = o.total - p.t;
+    o.balance = o.total - o.paid_total;
   }
   res.json({ orders: rows, total: total.c, page: +page, pages: Math.ceil(total.c / limit) });
 });
