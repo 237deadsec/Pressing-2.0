@@ -228,6 +228,7 @@
     const u = user(), S = settings();
     if (!String(b.client || '').trim()) throw new Error('Nom du client requis');
     let items = null, weight = null, price_kg = null, kilo_items = null, subtotal = 0;
+    if (b.type === 'kilo' && b.service === 'repassage') throw new Error('Le repassage se saisit par article');
     if (b.type === 'kilo') {
       weight = Math.round(+b.weight * 100) / 100;
       if (!(weight > 0) || weight > 1000) throw new Error('Poids invalide');
@@ -242,6 +243,10 @@
         const qty = Math.floor(+it.qty);
         if (!c || !(qty > 0) || qty > 1000) throw new Error('Article invalide');
         const price = b.express && c.price_express > 0 ? c.price_express : c.price;
+        // Repassage seul : mêmes règles que checkServiceItem (src/routes/orders.js).
+        const ironing = (c.category || '') === 'Repassage', wantIron = b.service === 'repassage';
+        if (ironing !== wantIron) throw new Error(wantIron ? `« ${c.name} » n'est pas un article de repassage` : `« ${c.name} » est un article de repassage : faites un bon de repassage séparé`);
+        if (wantIron && !(price > 0)) throw new Error(`Tarif de « ${c.name} » à définir dans le Catalogue`);
         subtotal += price * qty;
         return { id: c.id, name: c.name, icon: c.icon, price, qty, express: !!b.express };
       });
@@ -284,6 +289,7 @@
     const paid = payments.reduce((s, p) => s + p.amount, 0);
     const view = Object.assign({
       id: -Date.now(), uuid: id, client_uuid: id, local: true, code, type: b.type === 'kilo' ? 'kilo' : 'article',
+      service: b.service === 'repassage' ? 'repassage' : 'nettoyage', stained: b.service === 'repassage' && !!b.stained,
       client_name: name, phone, status: 'depose', payment_mode: b.payment,
       promise_date: /^\d{4}-\d{2}-\d{2}$/.test(b.promise_date || '') ? b.promise_date : null,
       day, created_at: at, created_by: u.username, track_token: tok, payments, paid_total: paid,
@@ -325,6 +331,35 @@
     return findOrder(o.id);
   }
 
+  // Réponse serveur + saisies hors ligne pas encore envoyées.
+  function withLocal(url, data) {
+    const path = url.split('?')[0];
+    if (/^\/api\/orders\/\d+$/.test(path)) return overlay(data);
+    if (path === '/api/orders' && data && data.orders) {
+      data.orders = data.orders.map(overlay);
+      const p = new URL(url, location.origin).searchParams;
+      if ((+p.get('page') || 1) === 1 && !p.get('from') && !p.get('to')) {
+        const st = p.get('status') || 'all', qq = (p.get('q') || '').toLowerCase();
+        const mine = localOrders().filter((o) => (st === 'all' || o.status === st)
+          && (!qq || [o.code, o.client_name, o.phone].some((v) => String(v || '').toLowerCase().includes(qq))));
+        data.orders = mine.concat(data.orders);
+      }
+    }
+    return data;
+  }
+
+  // Dernière réponse connue pour cette adresse (même utilisateur, moins de 12 h),
+  // pour afficher un écran tout de suite pendant que le serveur répond.
+  async function peek(url) {
+    await ready;
+    if (NO_CACHE.test(url)) return null;
+    const u = user();
+    if (!u.id || meta.userId !== u.id) return null;
+    const c = await get('c:' + url);
+    if (!c || !c.data || Date.now() - c.at > 12 * 3600e3) return null;
+    return withLocal(url, clone(c.data));
+  }
+
   /* ── Point d'entrée de toutes les requêtes de l'appli ─────────────── */
   async function call(url, opts, raw) {
     await ready;
@@ -355,20 +390,10 @@
       }
       setOnline(true);
       if (url === '/api/bootstrap') onBootstrap(data, raw);
-      cachePut(url, data);
-      const path = url.split('?')[0];
-      if (/^\/api\/orders\/\d+$/.test(path)) return overlay(data);
-      if (path === '/api/orders' && data && data.orders) {
-        data.orders = data.orders.map(overlay);
-        const p = new URL(url, location.origin).searchParams;
-        if ((+p.get('page') || 1) === 1 && !p.get('from') && !p.get('to')) {
-          const st = p.get('status') || 'all', qq = (p.get('q') || '').toLowerCase();
-          const mine = localOrders().filter((o) => (st === 'all' || o.status === st)
-            && (!qq || [o.code, o.client_name, o.phone].some((v) => String(v || '').toLowerCase().includes(qq))));
-          data.orders = mine.concat(data.orders);
-        }
-      }
-      return data;
+      // Copie figée avant les ajouts locaux ci-dessous (sinon la copie gardée
+      // contenait déjà les saisies en attente, ajoutées une 2e fois à la relecture).
+      if (!NO_CACHE.test(url)) cachePut(url, clone(data));
+      return withLocal(url, data);
     }
 
     // Écritures : création de commande, encaissement, changement d'étape.
@@ -587,6 +612,7 @@
 
   window.LPOFF = {
     call(url, opts, raw) { RAW = RAW || raw; return call(url, opts || {}, raw); },
+    peek,
     sync, dismiss, beforeLogout, showPanel,
     state: () => ({ online, queue: queue.length, conflicts: conflicts.length, syncing, authNeeded, snapAt: snap && snap.at, shell: meta.shell })
   };

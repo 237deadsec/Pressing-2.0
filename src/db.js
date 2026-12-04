@@ -5,6 +5,15 @@ const { hashPwd } = require('./auth');
 const { IS_PROD } = require('./config');
 const { DEFAULT_LAYOUT } = require('./printLayout');
 
+// Repassage seul, par taille de pièce (catégorie « Repassage » du catalogue).
+const IRONING_SEED = [
+  ['REPASSAGE PETITE PIÈCE (chemise, polo, jupe)', '👕'],
+  ['REPASSAGE PIÈCE MOYENNE (pantalon, robe simple, pagne)', '👖'],
+  ['REPASSAGE GRANDE PIÈCE (costume, boubou, robe longue)', '🤵'],
+  ['REPASSAGE TRÈS GRANDE PIÈCE (drap, rideau, nappe)', '🛏️'],
+  ['DÉTACHAGE (par vêtement taché)', '🧽'],
+];
+
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
   'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'push_subscriptions', 'cash_closings', 'order_reminders',
   'cash_deposits'];
@@ -27,7 +36,17 @@ const pool = new Pool({
 // (redémarrage Postgres/Supabase) émet un 'error' non écouté et tue Node.
 pool.on('error', (e) => console.error('PG pool error:', e.message));
 
-const q   = (text, params) => pool.query(text, params);
+// Mesure par requête HTTP (en-tête Server-Timing, voir server.js) : nombre
+// d'allers-retours avec la base et temps passé à les attendre.
+const { AsyncLocalStorage } = require('async_hooks');
+const dbTiming = new AsyncLocalStorage();
+const q = (text, params) => {
+  const m = dbTiming.getStore();
+  if (!m) return pool.query(text, params);
+  const t0 = process.hrtime.bigint();
+  m.n++;
+  return pool.query(text, params).finally(() => { m.ms += Number(process.hrtime.bigint() - t0) / 1e6; });
+};
 const q1  = async (text, params) => (await q(text, params)).rows[0] || null;
 const qAll = async (text, params) => (await q(text, params)).rows;
 
@@ -73,11 +92,38 @@ async function createIndex(name, table, columns) {
 // Sur Vercel, plusieurs instances démarrent en même temps et lancent chacune
 // les migrations. Un verrou PostgreSQL les fait passer l'une après l'autre :
 // sans lui, deux « ALTER TABLE … ADD COLUMN » simultanés se marchent dessus.
+//
+// Démarrage rapide : initDB() tourne à chaque démarrage à froid (sur Vercel,
+// après chaque pause de quelques minutes). La vérification complète du schéma
+// coûte ~70 allers-retours avec la base, que l'utilisateur attendait à
+// l'ouverture de l'appli. On mémorise donc dans settings.schema_sig une
+// empreinte du code de ce fichier (et des données initiales) : si elle n'a pas
+// changé depuis la dernière vérification complète, une seule lecture suffit.
+// Toute modification de ce fichier change l'empreinte et relance la
+// vérification complète une fois.
+const SCHEMA_SIG = (() => {
+  const fs = require('fs');
+  const h = require('crypto').createHash('sha256');
+  for (const f of ['db.js', 'catalogSeed.js', 'printLayout.js']) {
+    try { h.update(fs.readFileSync(require('path').join(__dirname, f))); } catch { h.update(f); }
+  }
+  return h.digest('hex').slice(0, 16);
+})();
+
+async function schemaUpToDate() {
+  try {
+    return (await q1("SELECT value FROM settings WHERE key='schema_sig'"))?.value === SCHEMA_SIG;
+  } catch { return false; } // base vierge : la table settings n'existe pas encore
+}
+
 async function initDB() {
+  if (await schemaUpToDate()) return;
   const c = await pool.connect();
   try {
     await c.query('SELECT pg_advisory_lock(7270011)');
     await initDBUnlocked();
+    await c.query(`INSERT INTO settings(key,value) VALUES('schema_sig',$1)
+      ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, [SCHEMA_SIG]);
   } finally {
     await c.query('SELECT pg_advisory_unlock(7270011)').catch(() => {});
     c.release();
@@ -252,6 +298,10 @@ async function initDBUnlocked() {
   await addColumn('payments', 'closing_day', 'TEXT');
   await addColumn('expenses', 'closing_day', 'TEXT');
   await createIndex('ix_payments_open', 'payments', 'closing_day');
+  // Lectures par commande et par client (fiche commande, listes, créances).
+  await createIndex('ix_payments_order', 'payments', 'order_id');
+  await createIndex('ix_status_history_order', 'status_history', 'order_id');
+  await createIndex('ix_orders_client', 'orders', 'client_id');
 
   // Versements : espèces sorties de la caisse (dépôt en banque, remise au
   // gérant…). Ils sont pris sur l'argent déjà clôturé : solde en caisse =
@@ -296,6 +346,22 @@ async function initDBUnlocked() {
     endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_ok_at TIMESTAMPTZ
   )`)) await q('CREATE INDEX ix_push_phone ON push_subscriptions(phone_key)');
+
+  // Repassage seul (voir SERVICES dans src/config.js). Colonnes ajoutées avec
+  // une valeur par défaut : les commandes existantes restent « nettoyage ».
+  await addColumn('orders', 'service', "TEXT NOT NULL DEFAULT 'nettoyage' CHECK(service IN ('nettoyage','repassage'))");
+  await addColumn('orders', 'stained', 'BOOLEAN NOT NULL DEFAULT false');
+  await addColumn('orders', 'stage', "TEXT CHECK(stage IN ('detachage','repassage'))");
+  // Tarifs du repassage par taille, créés une seule fois et à 0 F : le gérant
+  // fixe les prix dans le Catalogue (une commande refuse un article à 0 F).
+  // Supprimés ou renommés ensuite, ils ne reviennent pas.
+  if (!(await q1("SELECT 1 FROM settings WHERE key='ironing_seeded'"))) {
+    if (!(await q1("SELECT 1 FROM catalog WHERE category='Repassage' LIMIT 1"))) {
+      for (const [n, i] of IRONING_SEED)
+        await q("INSERT INTO catalog(name,price,price_express,icon,category) VALUES($1,0,0,$2,'Repassage')", [n, i]);
+    }
+    await q("INSERT INTO settings(key,value) VALUES('ironing_seeded','1') ON CONFLICT(key) DO NOTHING");
+  }
 
   // Supabase expose le schéma public par son API REST (clé anon). RLS sans
   // policy = aucune ligne visible par cette API (mots de passe hachés,
@@ -366,4 +432,4 @@ async function backfill20261204() {
   } finally { c.release(); }
 }
 
-module.exports = { pool, q, q1, qAll, initDB };
+module.exports = { pool, q, q1, qAll, initDB, SCHEMA_SIG, dbTiming };

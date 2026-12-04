@@ -32,7 +32,7 @@ const RAW_INDEX = readPublic('index.html');
 const SW_JS = readPublic('sw.js') || '';
 // Scripts de l'application servis versionnés. print.js = rendu des bons et
 // factures (impression Epson), séparé d'app.js pour limiter les conflits.
-const SCRIPTS = ['offline.js', 'app.js', 'print.js'];
+const SCRIPTS = ['offline.js', 'app.js', 'print.js', 'ironing.js'];
 const JS = Object.fromEntries(SCRIPTS.map((n) => [n, readPublic(n)]));
 // Feuilles de style servies et versionnées comme les scripts (même problème de cache).
 const CSS = {};
@@ -64,26 +64,37 @@ function sendIndex(_req, res) {
   res.type('html').send(INDEX_HTML);
 }
 
+// URL versionnée : contenu immuable, gardé aussi par le CDN de Vercel (servi
+// depuis le point de présence le plus proche, sans réveiller la fonction à Paris).
+// URL nue (anciennes pages) : toujours revalider.
+function setAssetCache(req, res) {
+  if (req.query.v === APP_VERSION) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('CDN-Cache-Control', 'public, max-age=31536000, immutable');
+  } else res.setHeader('Cache-Control', 'no-cache');
+}
+
 const router = express.Router();
 router.get(['/', '/index.html'], sendIndex);
 for (const n of SCRIPTS) {
   router.get('/' + n, (req, res) => {
     if (!JS[n]) return res.status(404).end();
     // URL versionnée : contenu immuable. URL nue (anciennes pages) : toujours revalider.
-    res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+    setAssetCache(req, res);
     res.type('application/javascript').send(JS[n]);
   });
 }
 router.get('/css/:file', (req, res, next) => {
   const css = Object.prototype.hasOwnProperty.call(CSS, req.params.file) ? CSS[req.params.file] : undefined;
   if (css === undefined) return next();
-  res.setHeader('Cache-Control', req.query.v === APP_VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+  setAssetCache(req, res);
   res.type('text/css').send(css);
 });
 router.get('/fonts/jakarta.woff2', (_req, res) => {
   if (!FONT) return res.status(404).end();
   // Le fichier ne change jamais sous ce nom (en changer = changer de nom).
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.setHeader('CDN-Cache-Control', 'public, max-age=31536000, immutable');
   res.type('font/woff2').send(FONT);
 });
 router.get('/api/version', (_req, res) => {

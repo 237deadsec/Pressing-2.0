@@ -37,22 +37,28 @@ async function logActivity(user, action, entity, entityId, detail) {
 }
 
 // ── Public settings bundle ──────────────────────────────────────
+// Une seule lecture (avant : 14 requêtes l'une après l'autre, attendues à
+// chaque ouverture de l'appli).
+const PUBLIC_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'shop_niu', 'shop_rccm', 'shop_email', 'kilo_price',
+  'default_delay', 'max_discount_percent', 'invoice_format', 'invoice_logo', 'invoice_header', 'invoice_footer', 'print_layout'];
 async function publicSettings() {
+  const v = {};
+  for (const r of await qAll('SELECT key, value FROM settings WHERE key = ANY($1)', [PUBLIC_KEYS])) v[r.key] = r.value;
   return {
-    shop_name:            await getS('shop_name'),
-    shop_address:         await getS('shop_address'),
-    shop_phone:           await getS('shop_phone'),
-    shop_niu:             await getS('shop_niu'),
-    shop_rccm:            await getS('shop_rccm') || '',
-    shop_email:           await getS('shop_email') || '',
-    kilo_price:         +(await getS('kilo_price')),
-    default_delay:      +(await getS('default_delay')),
-    max_discount_percent: +(await getS('max_discount_percent') || '100'),
-    invoice_format:       normalizeInvoiceFormat(await getS('invoice_format')),
-    invoice_logo:         await getS('invoice_logo') || '',
-    invoice_header:       await getS('invoice_header') || '',
-    invoice_footer:       await getS('invoice_footer') || 'Merci de votre confiance !',
-    print_layout:         normalizeLayout(await getS('print_layout')),
+    shop_name:            v.shop_name,
+    shop_address:         v.shop_address,
+    shop_phone:           v.shop_phone,
+    shop_niu:             v.shop_niu,
+    shop_rccm:            v.shop_rccm || '',
+    shop_email:           v.shop_email || '',
+    kilo_price:         +v.kilo_price,
+    default_delay:      +v.default_delay,
+    max_discount_percent: +(v.max_discount_percent || '100'),
+    invoice_format:       normalizeInvoiceFormat(v.invoice_format),
+    invoice_logo:         v.invoice_logo || '',
+    invoice_header:       v.invoice_header || '',
+    invoice_footer:       v.invoice_footer || 'Merci de votre confiance !',
+    print_layout:         normalizeLayout(v.print_layout),
   };
 }
 

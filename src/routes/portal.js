@@ -87,7 +87,7 @@ router.get('/me', async (req, res) => {
   const key = req.phoneKey;
   const orders = await qAll(
     `SELECT id, code, type, client_name, items, weight, price_kg, kilo_items, subtotal, discount, total,
-            status, promise_date, created_at, delivered_at, invoice_no
+            status, promise_date, created_at, delivered_at, invoice_no, service, stained, stage
        FROM orders WHERE ${P.SQL_PHONE_KEY('phone')}=$1 OR client_id=$2 ORDER BY id DESC LIMIT 50`, [key, req.portalClient.id]);
   const ids = orders.map((o) => o.id);
   const [paid, hist] = ids.length ? await Promise.all([
@@ -96,9 +96,10 @@ router.get('/me', async (req, res) => {
   ]) : [[], []];
   const paidOf = new Map(paid.map((p) => [p.order_id, p.t]));
   const histOf = new Map();
+  const byId = new Map(orders.map((o) => [o.id, o]));
   for (const h of hist) {
     if (!histOf.has(h.order_id)) histOf.set(h.order_id, []);
-    histOf.get(h.order_id).push({ status: h.new_status, at: h.changed_at });
+    histOf.get(h.order_id).push({ status: P.historyStatus(byId.get(h.order_id), h.new_status), at: h.changed_at });
   }
   const s = await publicSettings();
   res.setHeader('Cache-Control', 'no-store');
@@ -112,6 +113,7 @@ router.get('/me', async (req, res) => {
       const paidTotal = paidOf.get(o.id) || 0;
       return {
         code: o.code, type: o.type, status: o.status, step: STEP_OF[o.status] ?? -1,
+        service: o.service || 'nettoyage', stage: o.stage || null,
         items: typeof o.items === 'string' ? JSON.parse(o.items) : o.items,
         weight: o.weight ? Number(o.weight) : null, price_kg: o.price_kg, kilo_items: o.kilo_items,
         subtotal: o.subtotal, discount: o.discount, total: o.total,

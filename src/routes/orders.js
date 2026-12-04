@@ -1,7 +1,7 @@
 const { Router } = require('../router');
 const crypto = require('crypto');
 const { pool, q, q1, qAll } = require('../db');
-const { fail, hasPermission, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE, TRANSITIONS, CANCELLABLE } = require('../config');
+const { fail, hasPermission, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE, TRANSITIONS, CANCELLABLE, IRONING_CATEGORY } = require('../config');
 const { getS, logActivity, orderWithPayments, nextOrderCode, nextInvoiceNo, issueInvoice } = require('../helpers');
 const { auth } = require('../middleware');
 const { localDate } = require('../config');
@@ -60,6 +60,18 @@ async function findClient(db, name, phone) {
   return rows.find((r) => !String(r.phone || '').trim()) || null;
 }
 
+/* Repassage seul : la commande ne mélange pas les deux services (étapes et
+   bons différents). Un article de repassage à 0 F n'a pas encore de tarif. */
+function checkServiceItem(service, c, unitPrice) {
+  const ironing = (c.category || '') === IRONING_CATEGORY;
+  if (service === 'repassage' && !ironing)
+    throw new OpError(`« ${c.name} » n'est pas un article de repassage`);
+  if (service !== 'repassage' && ironing)
+    throw new OpError(`« ${c.name} » est un article de repassage : faites un bon de repassage séparé`);
+  if (service === 'repassage' && !(unitPrice > 0))
+    throw new OpError(`Tarif de « ${c.name} » à définir dans le Catalogue`);
+}
+
 /**
  * Crée une commande. Utilisé par POST /api/orders et par la synchronisation.
  * off = { uuid, at, code, track_token, expected_total } (tous facultatifs).
@@ -77,6 +89,9 @@ async function createOrder(u, b, off = {}) {
   if (!name) throw new OpError('Nom du client requis');
   if (!PAYMENT_MODES.includes(b.payment)) throw new OpError('Mode de paiement invalide');
   const type = b.type === 'kilo' ? 'kilo' : 'article';
+  const service = b.service === 'repassage' ? 'repassage' : 'nettoyage';
+  if (service === 'repassage' && type !== 'article') throw new OpError('Le repassage se saisit par article');
+  const stained = service === 'repassage' && !!b.stained;
   let items = null, weight = null, price_kg = null, kilo_items = null, subtotal = 0;
 
   if (type === 'article') {
@@ -88,6 +103,7 @@ async function createOrder(u, b, off = {}) {
       const qty = Math.floor(+it.qty);
       if (!c || !(qty > 0) || qty > 1000) throw new OpError('Article invalide');
       const unitPrice = isExpress && c.price_express > 0 ? c.price_express : c.price;
+      checkServiceItem(service, c, unitPrice);
       items.push({ id: c.id, name: c.name, icon: c.icon, price: unitPrice, qty, express: isExpress });
       subtotal += unitPrice * qty;
     }
@@ -150,11 +166,12 @@ async function createOrder(u, b, off = {}) {
     trackToken = trackToken || crypto.randomBytes(12).toString('base64url');
 
     const or = await client.query(`INSERT INTO orders(code,type,client_id,client_name,phone,items,weight,price_kg,kilo_items,
-      subtotal,discount,discount_reason,total,status,payment_mode,promise_date,day,created_at,created_by,track_token,client_uuid,offline_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'depose',$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
+      subtotal,discount,discount_reason,total,status,payment_mode,promise_date,day,created_at,created_by,track_token,client_uuid,offline_at,
+      service,stained)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'depose',$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
       [code, type, cid, name, phone, items ? JSON.stringify(items) : null, weight, price_kg, kilo_items,
        subtotal, discount, discount_reason, total, b.payment, promise, day, now, u.username, trackToken,
-       uuid, at ? new Date().toISOString() : null]);
+       uuid, at ? new Date().toISOString() : null, service, stained]);
     const orderId = or.rows[0].id;
     const portalLink = await portal.ensurePortalToken(cid, client);
 
@@ -179,7 +196,7 @@ async function createOrder(u, b, off = {}) {
     if (paidNow > 0) await issueInvoice(client, orderId, now);
 
     await client.query('COMMIT');
-    logActivity(u, 'create_order', 'order', orderId, `${code} — ${name} — ${total} FCFA${at ? ' (saisie hors ligne)' : ''}`);
+    logActivity(u, 'create_order', 'order', orderId, `${code}${service === 'repassage' ? ' (repassage)' : ''} — ${name} — ${total} FCFA${at ? ' (saisie hors ligne)' : ''}`);
     const created = await orderWithPayments(orderId);
     if (freshEnough(at)) await portal.notifyStatus(created, 'depose');
     return { order: created, portalLink, duplicate: false, warnings };
@@ -208,23 +225,28 @@ router.post('/', auth('orders.create'), async (req, res) => {
 
 // GET /api/orders — list
 router.get('/', auth('orders.view'), async (req, res) => {
-  const { status, q: search, from, to, page = '1' } = req.query;
+  const { status, q: search, from, to, page = '1', service } = req.query;
   const w = [], a = [];
   let n = 0;
   if (status && status !== 'all' && STATUSES.includes(status)) { w.push(`status=$${++n}`); a.push(status); }
+  if (service === 'repassage' || service === 'nettoyage') { w.push(`service=$${++n}`); a.push(service); }
   if (search) { w.push(`(code ILIKE $${++n} OR client_name ILIKE $${n} OR phone ILIKE $${n})`); a.push(`%${search}%`); }
   if (DATE_RE.test(from || '')) { w.push(`day >= $${++n}`); a.push(from); }
   if (DATE_RE.test(to || '')) { w.push(`day <= $${++n}`); a.push(to); }
   const limit = 50, offset = (Math.min(1e6, Math.max(1, parseInt(page, 10) || 1)) - 1) * limit;
   const where = w.length ? 'WHERE ' + w.join(' AND ') : '';
-  const total = await q1(`SELECT COUNT(*)::int c FROM orders ${where}`, a);
-  const rows = await qAll(`SELECT * FROM orders ${where} ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`, a);
+  // Montant payé lu avec la page (avant : une requête par commande, 50 allers-retours).
+  const [total, rows] = await Promise.all([
+    q1(`SELECT COUNT(*)::int c FROM orders ${where}`, a),
+    qAll(`SELECT o.*, COALESCE(p.t, 0)::int AS paid_total FROM (
+        SELECT * FROM orders ${where} ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}) o
+      LEFT JOIN LATERAL (SELECT SUM(amount) t FROM payments WHERE order_id = o.id) p ON true
+      ORDER BY o.id DESC`, a),
+  ]);
   for (const o of rows) {
     if (o.items && typeof o.items === 'string') o.items = JSON.parse(o.items);
     o.weight = o.weight ? Number(o.weight) : null;
-    const p = await q1('SELECT COALESCE(SUM(amount),0)::int t FROM payments WHERE order_id=$1', [o.id]);
-    o.paid_total = p.t;
-    o.balance = o.total - p.t;
+    o.balance = o.total - o.paid_total;
   }
   res.json({ orders: rows, total: total.c, page: +page, pages: Math.ceil(total.c / limit) });
 });
@@ -260,6 +282,7 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
       const qty = Math.floor(+it.qty);
       if (!c || !(qty > 0) || qty > 1000) return fail(res, 'Article invalide');
       const unitPrice = isExpress && c.price_express > 0 ? c.price_express : c.price;
+      try { checkServiceItem(o.service, c, unitPrice); } catch (e) { return fail(res, e.message); }
       items.push({ id: c.id, name: c.name, icon: c.icon, price: unitPrice, qty, express: isExpress });
       subtotal += unitPrice * qty;
     }
@@ -291,10 +314,11 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
   if (total < o.paid_total) return fail(res, `Le nouveau total (${total}) est inférieur aux paiements déjà effectués (${o.paid_total})`);
 
   try {
+    const stained = o.service === 'repassage' && (b.stained === undefined ? !!o.stained : !!b.stained);
     await q(`UPDATE orders SET items=$1,weight=$2,price_kg=$3,kilo_items=$4,subtotal=$5,
-      discount=$6,discount_reason=$7,total=$8,promise_date=$9 WHERE id=$10`,
+      discount=$6,discount_reason=$7,total=$8,promise_date=$9,stained=$10 WHERE id=$11`,
       [items ? JSON.stringify(items) : null, weight, price_kg, kilo_items, subtotal,
-       discount, discount_reason, total, promise, o.id]);
+       discount, discount_reason, total, promise, stained, o.id]);
     logActivity(u, 'edit_order', 'order', o.id, `${o.code} — total: ${total} FCFA`);
     res.json(await orderWithPayments(o.id));
   } catch (e) {
@@ -338,6 +362,9 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
   let note = String(rawNote || '').trim().slice(0, 300) || null;
   if (at) note = note ? note + ' (hors ligne)' : 'Saisie hors ligne';
 
+  // Repassage : le traitement commence par le détachage si les vêtements sont tachés.
+  const stage = st === 'traitement' && o.service === 'repassage' ? (o.stained ? 'detachage' : 'repassage') : o.stage;
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -346,7 +373,7 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
       delivered_at = delivered_at || now;
       if (!invoice_no) { invoice_no = await nextInvoiceNo(client); invoiced_at = now; }
     }
-    await client.query('UPDATE orders SET status=$1,delivered_at=$2,invoice_no=$3,invoiced_at=$4 WHERE id=$5', [st, delivered_at, invoice_no, invoiced_at, o.id]);
+    await client.query('UPDATE orders SET status=$1,delivered_at=$2,invoice_no=$3,stage=$4,invoiced_at=$5 WHERE id=$6', [st, delivered_at, invoice_no, stage, invoiced_at, o.id]);
     await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note,client_uuid) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [o.id, o.status, st, now, user.username, note, uuid]);
     await client.query('COMMIT');
@@ -357,9 +384,49 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
     throw e;
   } finally { client.release(); }
 
-  if (freshEnough(at)) await portal.notifyStatus(o, st);
+  if (freshEnough(at)) await portal.notifyStatus({ ...o, stage }, st);
   return { order: await orderWithPayments(o.id), duplicate: false };
 }
+
+/**
+ * Repassage : fin du détachage, les vêtements passent au repassage. Le statut
+ * reste « traitement » ; l'étape est notée dans l'historique (new_status
+ * « repassage ») pour le suivi du client.
+ */
+async function advanceStage(user, orderId) {
+  if (!hasPermission(user.role, 'orders.status')) throw new OpError('Changement d\'étape non autorisé pour votre rôle', 403);
+  const o = await orderWithPayments(orderId);
+  if (!o) throw new OpError('Commande introuvable', 404);
+  if (o.service !== 'repassage' || o.status !== 'traitement' || o.stage !== 'detachage')
+    throw new OpError('Cette commande n\'est pas au détachage');
+  const now = new Date().toISOString();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const r = await client.query("UPDATE orders SET stage='repassage' WHERE id=$1 AND stage='detachage' RETURNING id", [o.id]);
+    if (!r.rowCount) { await client.query('ROLLBACK'); return orderWithPayments(o.id); }
+    await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note) VALUES($1,$2,$3,$4,$5,$6)',
+      [o.id, 'traitement', 'repassage', now, user.username, 'Détachage terminé']);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { client.release(); }
+  logActivity(user, 'status_change', 'order', o.id, `${o.code} : détachage → repassage`);
+  await portal.notifyStatus({ ...o, stage: 'repassage' }, 'traitement');
+  return orderWithPayments(o.id);
+}
+
+// PUT /api/orders/:id/stage — repassage : détachage terminé
+router.put('/:id/stage', auth('orders.status'), async (req, res) => {
+  try {
+    if (req.body?.stage !== 'repassage') return fail(res, 'Étape invalide');
+    res.json(await withPortal(req, await advanceStage(req.user, +req.params.id)));
+  } catch (e) {
+    if (e instanceof OpError) return fail(res, e.message, e.status);
+    throw e;
+  }
+});
 
 // PUT /api/orders/:id/status — change status
 router.put('/:id/status', auth('orders.status', 'orders.cancel'), async (req, res) => {
@@ -373,4 +440,4 @@ router.put('/:id/status', auth('orders.status', 'orders.cancel'), async (req, re
 });
 
 module.exports = router;
-Object.assign(module.exports, { createOrder, changeOrderStatus, withPortal, OpError, offlineTime, UUID_RE });
+Object.assign(module.exports, { createOrder, changeOrderStatus, advanceStage, withPortal, OpError, offlineTime, UUID_RE });
