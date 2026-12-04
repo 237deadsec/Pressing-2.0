@@ -544,6 +544,8 @@ describe('base vierge', () => {
     assert.equal(r.data.stage, 'detachage');
     assert.deepEqual(r.data.history.map((h) => h.status), ['depose', 'detachage']);
 
+    r = await caissier('PUT', `/api/orders/${o.id}/status`, { status: 'pret' });
+    assert.equal(r.status, 400, 'pas prête avant la fin du détachage');
     r = await caissier('PUT', `/api/orders/${o.id}/stage`, { stage: 'repassage' });
     ok(r);
     assert.equal(r.data.stage, 'repassage');
