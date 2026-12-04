@@ -62,6 +62,7 @@ const DEFAULT_PERMISSIONS = {
     'users.manage': false, 'activity.view': false, 'backup.create': false,
     'expenses.view': false, 'expenses.create': true, 'expenses.manage': false,
     'cash.close': true, 'cash.view': false,
+    'debts.create': false,
     'finances.view': false, 'deposits.manage': false
   },
   superviseur: {
@@ -76,6 +77,7 @@ const DEFAULT_PERMISSIONS = {
     'users.manage': false, 'activity.view': true, 'backup.create': false,
     'expenses.view': true, 'expenses.create': true, 'expenses.manage': false,
     'cash.close': true, 'cash.view': true,
+    'debts.create': true,
     'finances.view': true, 'deposits.manage': false
   },
   gerant: {
@@ -90,6 +92,7 @@ const DEFAULT_PERMISSIONS = {
     'users.manage': true, 'activity.view': true, 'backup.create': true,
     'expenses.view': true, 'expenses.create': true, 'expenses.manage': true,
     'cash.close': true, 'cash.view': true,
+    'debts.create': true,
     'finances.view': true, 'deposits.manage': true
   }
 };

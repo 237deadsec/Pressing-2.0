@@ -43,8 +43,8 @@ router.get('/stats', auth('stats.view'), async (req, res) => {
   const tz = APP_TZ.replace(/'/g, '');
   const [counts, dueR, caRows, byStatus, paidToday, readyList] = await Promise.all([
     q1(`SELECT
-        COALESCE(SUM(total) FILTER (WHERE day=$1 AND status!='annule'),0)::int ca,
-        (COUNT(*) FILTER (WHERE day=$1 AND status!='annule'))::int n,
+        COALESCE(SUM(total) FILTER (WHERE day=$1 AND status!='annule' AND kind<>'dette'),0)::int ca,
+        (COUNT(*) FILTER (WHERE day=$1 AND status!='annule' AND kind<>'dette'))::int n,
         (COUNT(*) FILTER (WHERE status IN ('depose','traitement')))::int pending,
         (COUNT(*) FILTER (WHERE status='pret'))::int ready,
         (COUNT(*) FILTER (WHERE status IN ('depose','traitement','pret') AND promise_date IS NOT NULL AND promise_date<$1))::int late
@@ -52,8 +52,8 @@ router.get('/stats', auth('stats.view'), async (req, res) => {
     q1(`SELECT COALESCE(SUM(o.total - COALESCE(p.t,0)),0)::int v, COUNT(*)::int n
       FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
       WHERE o.status!='annule' AND o.total > COALESCE(p.t,0)`),
-    qAll(`SELECT day, COALESCE(SUM(total),0)::int ca FROM orders WHERE day = ANY($1) AND status!='annule' GROUP BY day`, [weekDays]),
-    qAll('SELECT status, COUNT(*)::int n FROM orders GROUP BY status'),
+    qAll(`SELECT day, COALESCE(SUM(total),0)::int ca FROM orders WHERE day = ANY($1) AND status!='annule' AND kind<>'dette' GROUP BY day`, [weekDays]),
+    qAll("SELECT status, COUNT(*)::int n FROM orders WHERE kind<>'dette' GROUP BY status"),
     // Tableau de bord : argent réellement reçu aujourd'hui (date du paiement, heure
     // de Kribi), par mode, et les commandes prêtes qui attendent leur client.
     qAll(`SELECT p.method, COALESCE(SUM(p.amount),0)::int v, COUNT(*)::int n FROM payments p
@@ -87,7 +87,8 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
   const d30 = new Date(); d30.setDate(d30.getDate() - 29);
   const from = DATE_RE.test(req.query.from || '') ? req.query.from : localDate(d30);
   const to = DATE_RE.test(req.query.to || '') ? req.query.to : localDate();
-  const rows = await qAll("SELECT * FROM orders WHERE day BETWEEN $1 AND $2 AND status!='annule'", [from, to]);
+  // Les dettes antérieures (cahiers) ne sont pas des ventes de la période.
+  const rows = await qAll("SELECT * FROM orders WHERE day BETWEEN $1 AND $2 AND status!='annule' AND kind<>'dette'", [from, to]);
   for (const o of rows) { if (o.items && typeof o.items === 'string') o.items = JSON.parse(o.items); o.weight = o.weight ? Number(o.weight) : null; }
   const ca = rows.reduce((s, o) => s + o.total, 0);
   const byDay = {}, byPay = {}, top = {};
@@ -106,7 +107,7 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
     FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
     WHERE o.status!='annule' AND o.total > COALESCE(p.t,0) ORDER BY o.id`);
   for (const c of credits) { c.balance = c.total - c.paid_total; if (c.items && typeof c.items === 'string') c.items = JSON.parse(c.items); }
-  const cancelled = await q1("SELECT COUNT(*)::int n, COALESCE(SUM(total),0)::int v FROM orders WHERE day BETWEEN $1 AND $2 AND status='annule'", [from, to]);
+  const cancelled = await q1("SELECT COUNT(*)::int n, COALESCE(SUM(total),0)::int v FROM orders WHERE day BETWEEN $1 AND $2 AND status='annule' AND kind<>'dette'", [from, to]);
   // Encaissements = paiements REÇUS pendant la période (date du paiement à
   // l'heure de Kribi). Avant, on prenait les paiements des commandes créées
   // dans la période : un solde réglé aujourd'hui pour une commande du mois
@@ -116,6 +117,11 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
     JOIN orders o ON o.id=p.order_id
     WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD') BETWEEN $1 AND $2
       AND o.status!='annule'`, [from, to]);
+  // Part des encaissements qui solde des dettes antérieures (cahiers).
+  const debtsCollected = await q1(`SELECT COALESCE(SUM(p.amount),0)::int total FROM payments p
+    JOIN orders o ON o.id=p.order_id
+    WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD') BETWEEN $1 AND $2
+      AND o.status!='annule' AND o.kind='dette'`, [from, to]);
   // P4.1 — dépenses de la période, visibles seulement avec le droit correspondant.
   const expenses = hasPermission(req.user.role, 'expenses.view')
     ? (await q1('SELECT COALESCE(SUM(amount),0)::int total FROM expenses WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2', [from, to])).total
@@ -147,7 +153,7 @@ router.get('/reports', auth('reports.view'), async (req, res) => {
   res.json({
     closed: { n: closedN, of: ofDays },
     from, to, group, periods, ca, expenses, n: rows.length, avg: rows.length ? Math.round(ca / rows.length) : 0,
-    kg: Math.round(kg * 100) / 100, caKilo, discounts, encaissements: encaissements.total,
+    kg: Math.round(kg * 100) / 100, caKilo, discounts, encaissements: encaissements.total, debts_collected: debtsCollected.total,
     byDay: Object.entries(byDay).sort().map(([day, v]) => ({ day, v })),
     byPay, top: Object.values(top).sort((a, b) => b.qty - a.qty).slice(0, 10), credits, cancelled
   });

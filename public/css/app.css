@@ -707,6 +707,17 @@ button.kpi:hover .go { transform: translateX(3px) }
   #p-dashboard *, #p-dashboard.dash-in * { animation: none !important; transition: none !important }
 }
 
+/* Dettes antérieures (saisie du cahier) */
+.modal:has(.debt-entry) { max-width: 980px; max-height: 92vh; overflow-y: auto }
+.debt-table { width: 100%; min-width: 760px }
+.debt-table th, .debt-table td { padding: 4px 4px; vertical-align: middle }
+.debt-table input { width: 100%; min-width: 0; padding: 7px 8px; font-size: .9rem }
+.debt-table .d-amount { min-width: 100px } .debt-table .d-date { min-width: 140px }
+.debt-table .debt-n { color: var(--ink-3); font-size: .8rem; width: 24px; text-align: right }
+.debt-row.debt-bad td { background: color-mix(in srgb, var(--danger) 12%, transparent) }
+.debt-errors { color: var(--danger); font-size: .85rem; margin-top: 8px }
+.od-debt { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning) 14%, transparent); font-size: .9rem }
+
 /* ── Repassage : tableau par étape ── */
 .badge-iron { color: var(--accent, #2563eb); background: color-mix(in srgb, var(--accent, #2563eb) 12%, transparent) }
 .iron-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4, 16px); margin-top: var(--sp-4, 16px) }

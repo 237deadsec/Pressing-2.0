@@ -347,6 +347,14 @@ async function initDBUnlocked() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_ok_at TIMESTAMPTZ
   )`)) await q('CREATE INDEX ix_push_phone ON push_subscriptions(phone_key)');
 
+  // Dettes antérieures (cahiers papier d'avant l'application). Une dette est
+  // une commande « kind = 'dette' » déjà livrée, payée à crédit : elle entre
+  // dans les créances, se règle par la caisse comme une commande, mais reste
+  // hors du chiffre d'affaires (gagné avant l'application). Colonnes ajoutées
+  // sans rien modifier des commandes existantes (toutes « commande »).
+  await addColumn('orders', 'kind', "TEXT NOT NULL DEFAULT 'commande'");
+  await addColumn('orders', 'debt_note', 'TEXT');
+
   // Repassage seul (voir SERVICES dans src/config.js). Colonnes ajoutées avec
   // une valeur par défaut : les commandes existantes restent « nettoyage ».
   await addColumn('orders', 'service', "TEXT NOT NULL DEFAULT 'nettoyage' CHECK(service IN ('nettoyage','repassage'))");
@@ -393,7 +401,7 @@ async function initDBUnlocked() {
   }
 
   const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'+237 6 89 42 37 71', shop_niu:'', shop_rccm:'', shop_email:'',
-    kilo_price:'700', default_delay:'2', invoice_seq:'1', order_seq:'0',
+    kilo_price:'700', default_delay:'2', invoice_seq:'1', order_seq:'0', debt_seq:'0',
     max_discount_percent:'100',
     invoice_format:'A6', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };
   for (const [k, v] of Object.entries(DEFAULTS))

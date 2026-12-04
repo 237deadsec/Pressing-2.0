@@ -1,16 +1,20 @@
 const { Router } = require('../router');
-const { q, q1, qAll } = require('../db');
+const { pool, q, q1, qAll } = require('../db');
 const portal = require('../portal');
-const { fail, DATE_RE } = require('../config');
-const { logActivity } = require('../helpers');
+const { fail, DATE_RE, PAYMENT_METHODS } = require('../config');
+const { logActivity, issueInvoice } = require('../helpers');
 const { auth } = require('../middleware');
 
 const router = Router();
 
 /* GET / — list all clients with aggregated stats */
 router.get('/', auth('clients.view'), async (req, res) => {
-  res.json(await qAll(`SELECT c.id, c.name, c.phone, COUNT(o.id)::int n, COALESCE(SUM(o.total),0)::int ca,
-    COALESCE(SUM(CASE WHEN o.status!='annule' THEN o.total - COALESCE(pay.t,0) ELSE 0 END),0)::int due
+  // Les dettes antérieures (kind='dette') comptent dans le reste dû, pas dans
+  // le nombre de commandes ni dans le chiffre d'affaires.
+  res.json(await qAll(`SELECT c.id, c.name, c.phone, COUNT(o.id) FILTER (WHERE o.kind<>'dette')::int n,
+    COALESCE(SUM(o.total) FILTER (WHERE o.kind<>'dette'),0)::int ca,
+    COALESCE(SUM(CASE WHEN o.status!='annule' THEN o.total - COALESCE(pay.t,0) ELSE 0 END),0)::int due,
+    COALESCE(SUM(CASE WHEN o.status!='annule' AND o.kind='dette' THEN o.total - COALESCE(pay.t,0) ELSE 0 END),0)::int prior_due
     FROM clients c LEFT JOIN orders o ON o.client_id=c.id AND o.status!='annule'
     LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) pay ON pay.order_id=o.id
     GROUP BY c.id ORDER BY ca DESC`));
@@ -42,14 +46,15 @@ router.get('/:id', auth('clients.view'), async (req, res) => {
   const id = parseInt(req.params.id);
   if (!id) return fail(res, 'ID invalide');
   const client = await q1(`SELECT c.id, c.name, c.phone, COALESCE(c.email,'') email, COALESCE(c.address,'') address, COALESCE(c.notes,'') notes,
-    COUNT(o.id)::int total_orders,
-    COALESCE(SUM(CASE WHEN o.status!='annule' THEN o.total ELSE 0 END),0)::int ca,
-    COALESCE(SUM(CASE WHEN o.status!='annule' THEN o.total - COALESCE(pay.t,0) ELSE 0 END),0)::int due
+    COUNT(o.id) FILTER (WHERE o.kind<>'dette')::int total_orders,
+    COALESCE(SUM(CASE WHEN o.status!='annule' AND o.kind<>'dette' THEN o.total ELSE 0 END),0)::int ca,
+    COALESCE(SUM(CASE WHEN o.status!='annule' THEN o.total - COALESCE(pay.t,0) ELSE 0 END),0)::int due,
+    COALESCE(SUM(CASE WHEN o.status!='annule' AND o.kind='dette' THEN o.total - COALESCE(pay.t,0) ELSE 0 END),0)::int prior_due
     FROM clients c LEFT JOIN orders o ON o.client_id=c.id
     LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) pay ON pay.order_id=o.id
     WHERE c.id=$1 GROUP BY c.id`, [id]);
   if (!client) return fail(res, 'Client introuvable', 404);
-  const orders = await qAll(`SELECT o.id, o.code, o.type, o.total, o.status, o.day, o.promise_date,
+  const orders = await qAll(`SELECT o.id, o.code, o.type, o.kind, o.debt_note, o.total, o.status, o.day, o.promise_date,
     COALESCE(pay.t,0)::int paid, (o.total - COALESCE(pay.t,0))::int balance
     FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) pay ON pay.order_id=o.id
     WHERE o.client_id=$1 ORDER BY o.id DESC LIMIT 50`, [id]);
@@ -69,7 +74,7 @@ router.get('/:id/statement', auth('clients.view'), async (req, res) => {
   const w = ["o.client_id=$1", "o.status!='annule'"], a = [id];
   if (from) { a.push(from); w.push(`o.day >= $${a.length}`); }
   if (to) { a.push(to); w.push(`o.day <= $${a.length}`); }
-  const orders = await qAll(`SELECT o.id, o.code, o.invoice_no, o.type, o.items, o.weight, o.price_kg, o.kilo_items,
+  const orders = await qAll(`SELECT o.id, o.code, o.invoice_no, o.type, o.kind, o.debt_note, o.items, o.weight, o.price_kg, o.kilo_items,
       o.total, o.status, o.day, o.delivered_at, COALESCE(p.t,0)::int paid, (o.total - COALESCE(p.t,0))::int balance
     FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
     WHERE ${w.join(' AND ')} ORDER BY o.day, o.id LIMIT 1000`, a);
@@ -80,6 +85,55 @@ router.get('/:id/statement', auth('clients.view'), async (req, res) => {
   const totals = orders.reduce((t, o) => ({ total: t.total + o.total, paid: t.paid + o.paid, balance: t.balance + o.balance }),
     { total: 0, paid: 0, balance: 0 });
   res.json({ client, from, to, orders, totals });
+});
+
+/* POST /:id/pay — encaisse un montant pour un client et le répartit sur ses
+   impayés, du plus ancien au plus récent (dettes antérieures comprises).
+   Une seule transaction, commandes verrouillées : deux caisses en même temps
+   ne peuvent pas dépasser le dû. Un paiement par commande touchée, donc la
+   caisse et la clôture du jour le voient comme tout autre encaissement. */
+router.post('/:id/pay', auth('payments.create'), async (req, res) => {
+  const id = parseInt(req.params.id);
+  const method = req.body?.method;
+  const amount = Math.round(+req.body?.amount);
+  if (!PAYMENT_METHODS.includes(method)) return fail(res, 'Mode de règlement invalide');
+  if (!(amount > 0)) return fail(res, 'Montant invalide');
+  const db = await pool.connect();
+  const applied = [];
+  let client;
+  try {
+    await db.query('BEGIN');
+    client = (await db.query('SELECT id, name FROM clients WHERE id=$1', [id])).rows[0];
+    if (!client) { await db.query('ROLLBACK'); return fail(res, 'Client introuvable', 404); }
+    const orders = (await db.query(`SELECT id, code, total, kind FROM orders
+      WHERE client_id=$1 AND status<>'annule' ORDER BY day, id FOR UPDATE`, [id])).rows;
+    const paid = new Map((await db.query(`SELECT order_id, SUM(amount)::int t FROM payments
+      WHERE order_id = ANY($1) GROUP BY order_id`, [orders.map(o => o.id)])).rows.map(r => [r.order_id, r.t]));
+    const due = orders.reduce((s, o) => s + Math.max(0, o.total - (paid.get(o.id) || 0)), 0);
+    if (due <= 0) { await db.query('ROLLBACK'); return fail(res, 'Ce client ne doit rien'); }
+    if (amount > due) { await db.query('ROLLBACK'); return fail(res, `Montant supérieur au dû (${due} FCFA)`); }
+    let left = amount;
+    const now = new Date().toISOString();
+    for (const o of orders) {
+      if (left <= 0) break;
+      const bal = o.total - (paid.get(o.id) || 0);
+      if (bal <= 0) continue;
+      const part = Math.min(bal, left);
+      await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
+        [o.id, part, method, now, req.user.username]);
+      // Commande encaissée : sa facture existe tout de suite (rien pour une dette du cahier).
+      const invoice_no = await issueInvoice(db, o.id, now);
+      applied.push({ order_id: o.id, code: o.code, amount: part, kind: o.kind, invoice_no: invoice_no || null });
+      left -= part;
+    }
+    await db.query('COMMIT');
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { db.release(); }
+  for (const a of applied)
+    logActivity(req.user, 'payment', 'order', a.order_id, `${a.code} — ${a.amount} FCFA (${method}) — règlement client ${client.name}`);
+  res.json({ ok: true, amount, applied });
 });
 
 /* GET /:id/subscriptions — client subscriptions */

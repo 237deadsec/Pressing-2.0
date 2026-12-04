@@ -115,8 +115,9 @@ async function nextInvoiceNo(db = pool) {
    commande est verrouillée, deux encaissements simultanés ne créent qu'un
    seul numéro. Une commande annulée ne reçoit pas de facture. */
 async function issueInvoice(db, orderId, at) {
-  const o = (await db.query('SELECT invoice_no, status FROM orders WHERE id=$1 FOR UPDATE', [orderId])).rows[0];
-  if (!o || o.invoice_no || o.status === 'annule') return o ? o.invoice_no : null;
+  const o = (await db.query('SELECT invoice_no, status, kind FROM orders WHERE id=$1 FOR UPDATE', [orderId])).rows[0];
+  // Une dette du cahier n'est pas une vente : pas de facture.
+  if (!o || o.invoice_no || o.status === 'annule' || o.kind === 'dette') return o ? o.invoice_no : null;
   const no = await nextInvoiceNo(db);
   await db.query('UPDATE orders SET invoice_no=$1, invoiced_at=$2 WHERE id=$3', [no, at || new Date().toISOString(), orderId]);
   return no;
