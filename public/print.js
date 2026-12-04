@@ -21,13 +21,13 @@
 (function (global) {
   'use strict';
 
-  const PAPER = { A4: [210, 297], A6: [105, 148], A5: [210, 148], T80: [80, 200] };
+  const PAPER = { A4: [210, 297], A6: [210, 105], A5: [210, 148], T80: [80, 200] };
   const ORIENTATIONS = { A4: ['portrait'], A6: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
   const FORMATS = { bon: ['A6', 'A5', 'A4', 'T80'], facture: ['A6', 'A5', 'A4', 'T80'], recap: ['A4'], test: ['A4', 'A6', 'A5', 'T80'] };
   /* Petits formats de l'Epson : quand le document déborde, on passe à l'A4 complet.
-     A6 = papier d'Obam (04/12/2026) : 105 mm de large × 148 mm de haut, debout. */
+     A6 = papier d'Obam (04/12/2026, confirmé feuille en main) : 210 mm de large × 105 mm de haut, couché. */
   const HALF = ['A6', 'A5'];
-  const FORMAT_LABEL = { A4: 'A4 complet', A6: 'Demi-A4 debout 105 × 148', A5: 'A5 couché 210 × 148', T80: 'Ticket 80 mm' };
+  const FORMAT_LABEL = { A4: 'A4 complet', A6: 'Demi-A4 couché 210 × 105', A5: 'A5 couché 210 × 148', T80: 'Ticket 80 mm' };
   const MM_PX = 96 / 25.4;
   // Ticket : largeur imprimable usuelle 72 mm sur un rouleau de 80 mm.
   const TICKET_SIDE_MM = 4;
@@ -139,7 +139,7 @@
     const font = L.font_family === 'mono' ? "'Courier New',Courier,monospace"
       : L.font_family === 'arial' ? 'Arial,Helvetica,sans-serif'
         : "'Jakarta',Arial,Helvetica,sans-serif";
-    const small = w <= 120;  // 105 × 148 : marges réduites (LQ-590 : 3 mm côtés, 4,2 mm haut/bas minimum)
+    const small = hh <= 120;  // 210 × 105 : marges réduites (LQ-590 : 3 mm côtés, 4,2 mm haut/bas minimum)
     const mt = ticket ? 2 : small ? Math.min(5, L.margin_top_mm) : L.margin_top_mm;
     const ms = ticket ? TICKET_SIDE_MM : small ? Math.min(5, L.margin_side_mm) : L.margin_side_mm;
     // Ticket : hauteur provisoire, recalculée sur le contenu au moment d'imprimer.
@@ -220,20 +220,25 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
 .narrow .totals td{padding:.5mm 1.5mm}.narrow .totals .grand td{padding:1.2mm 2mm}
 .narrow .code-box{margin-top:2.5mm}.narrow .cards{margin-top:2.5mm}.narrow .items,.narrow .sum{margin-top:2.5mm}
 .narrow .card .val{margin-top:.4mm}.narrow .shop-lines{margin-top:.6mm}
-/* Demi-A4 debout 105 × 148 : texte resserré pour qu'une commande courante
+/* Demi-A4 couché 210 × 105 : deux colonnes, texte resserré pour qu'une commande courante
    tienne sur une feuille ; au-delà, l'aperçu passe en A4 complet. */
-.strip{font-size:.8em;line-height:1.15}.strip .head{gap:2mm;padding-bottom:1.2mm}
-.strip .shop-name{font-size:1.1em}.strip .doc-kind{font-size:1.1em}.strip .logo{max-height:8mm;max-width:18mm}
-.strip .shop-lines{margin-top:.3mm}.strip .doc-meta{margin-top:.3mm}
-.strip .cards{gap:1.5mm;margin-top:1.5mm}.strip .card{padding:.8mm 1.5mm}.strip .card .label{font-size:.85em}
-.strip .card .muted{display:none}
-.strip .code-box{margin-top:1.5mm;padding:.8mm 2mm}.strip .code-box .code{font-size:1.25em}
-.strip .items,.strip .sum{margin-top:1.5mm}
-.strip .items thead th{padding:.6mm .8mm}.strip .items tbody td{padding:.4mm .8mm}
-.strip .items th,.strip .items td{word-break:break-word}
-.strip .totals td{padding:.2mm 1mm}.strip .totals .grand td{padding:.6mm 1.2mm}
-.strip .sign{display:none}.strip .foot{margin-top:1.2mm;padding-top:.8mm}.strip .foot .thanks{margin-top:.5mm}
-.strip .words{font-size:.9em}
+.short{font-size:.8em;line-height:1.15}.short .head{gap:2mm;padding-bottom:1.2mm}
+.short .shop-name{font-size:1.1em}.short .doc-kind{font-size:1.1em}.short .logo{max-height:8mm;max-width:18mm}
+.short .shop-lines{margin-top:.3mm}.short .doc-meta{margin-top:.3mm}
+.short .cards{gap:1.5mm;margin-top:1.5mm}.short .card{padding:.8mm 1.5mm}.short .card .label{font-size:.85em}
+.short .card .muted{display:none}
+.short .code-box{margin-top:1.5mm;padding:.8mm 2mm}.short .code-box .code{font-size:1.25em}
+.short .items,.short .sum{margin-top:1.5mm}
+.short .items thead th{padding:.6mm .8mm}.short .items tbody td{padding:.4mm .8mm}
+.short .items th,.short .items td{word-break:break-word}
+.short .totals td{padding:.2mm 1mm}.short .totals .grand td{padding:.6mm 1.2mm}
+.short .sign{display:none}.short .foot{margin-top:1.2mm;padding-top:.8mm}.short .foot .thanks{margin-top:.5mm}
+.short .words{font-size:.9em}
+.short .cols{gap:4mm}.short .band{margin-bottom:1.5mm}
+.short .shop-lines div{display:inline}.short .shop-lines div+div:before{content:" · "}
+.short .doc-meta div{display:inline}.short .doc-meta div+div:before{content:" · "}
+.short[data-kind=facture] .cards .card+.card{display:none}
+.short .totals tr:not(.grand):not(.due) td{padding:0 1mm}
 /* A5 paysage : deux colonnes */
 .cols{display:flex;gap:6mm;align-items:flex-start}.cols>div{flex:1 1 50%;min-width:0}
 .compact{line-height:1.25}.compact .head{padding-bottom:2mm}.compact .cards,.compact .code-box,.compact .items,.compact .sum{margin-top:2.5mm}
@@ -262,7 +267,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
   function page(title, fmt, orient, L, body, kind) {
     const [w, hh] = pageSize(fmt, orient);
     const ticket = fmt === 'T80';
-    const cls = ticket ? 'ticket' : (w < 200 ? 'narrow ' : '') + (w <= 120 ? 'strip ' : '') + (hh <= 150 ? 'compact ' : '') + (L.style === 'couleur' ? 'couleur' : 'sobre');
+    const cls = ticket ? 'ticket' : (w < 200 ? 'narrow ' : '') + (hh <= 120 ? 'short ' : '') + (hh <= 150 ? 'compact ' : '') + (L.style === 'couleur' ? 'couleur' : 'sobre');
     return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${h(title)}</title>
 <style>${styles(fmt, orient, L, ticket)}</style></head><body class="${cls}" data-kind="${h(kind)}" data-format="${h(fmt)}">${body}</body></html>`;
   }
@@ -441,9 +446,16 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
       // Demi-A4 couché (148 mm de haut) : deux colonnes, comme le bon.
       const cards = b.slice(b.indexOf('<div class="cards">'));
       b = b.slice(0, b.indexOf('<div class="cards">'));
-      b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div>` +
-        (words || pays ? `<div class="words small mt">${words}${pays}</div>` : '') +
-        `</div><div>${itemsTable(o, true)}</div></div>`;
+      const [, hh] = pageSize(fmt, orient);
+      if (hh <= 120) {
+        // 210 × 105 : client + totaux à gauche, articles + montant en lettres à droite.
+        b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div></div>` +
+          `<div>${itemsTable(o, true)}${words ? `<div class="words small mt">${words}</div>` : ''}</div></div>`;
+      } else {
+        b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div>` +
+          (words || pays ? `<div class="words small mt">${words}${pays}</div>` : '') +
+          `</div><div>${itemsTable(o, true)}</div></div>`;
+      }
     } else {
       b += itemsTable(o, true);
       b += `<div class="sum"><div class="words">${words}${pays}</div>${totalsTable(o, true)}</div>`;
