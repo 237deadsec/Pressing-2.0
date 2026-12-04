@@ -72,9 +72,9 @@ async function runOp(req, op) {
     if (!hasPermission(u.role, 'payments.create')) throw new orders.OpError('Encaissement non autorisé', 403);
     const id = await resolveOrderId(op);
     const r = await addPayment(u, id, op.amount, op.method, off);
-    const warnings = !r.duplicate && r.actual < Math.round(+op.amount)
+    const warnings = (r.warnings || []).concat(!r.duplicate && r.actual < Math.round(+op.amount)
       ? [`Seuls ${r.actual} F sur ${Math.round(+op.amount)} F ont été enregistrés (solde déjà réglé en partie) : vérifiez la caisse`]
-      : [];
+      : []);
     return { order_id: id, code: r.order.code, duplicate: r.duplicate, warnings };
   }
   if (op.kind === 'status') {
