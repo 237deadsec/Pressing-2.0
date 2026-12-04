@@ -160,6 +160,12 @@ let PAGES = [{
     label: "Commandes",
     perm: "orders.view"
 }, {
+    id: "ironing",
+    icon: "shirt",
+    group: "Comptoir",
+    label: "Repassage",
+    perm: "orders.view"
+}, {
     id: "pickup",
     icon: "bell",
     group: "Comptoir",
@@ -287,7 +293,8 @@ const ICONS = {
     "arrow": '<path d="M5 12h14M13 6l6 6-6 6"/>',
     "trend": '<path d="m3 17 6-6 4 4 8-8M15 7h6v6"/>',
     "box": '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
-    "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'
+    "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    "shirt": '<path d="M20.4 6.6 16 4a4 4 0 0 1-8 0L3.6 6.6a1 1 0 0 0-.5 1.2l1.2 3.5a1 1 0 0 0 1.3.6L7 11.4V20a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-8.6l1.4.5a1 1 0 0 0 1.3-.6l1.2-3.5a1 1 0 0 0-.5-1.2z"/>'
 };
 const icon = (n, cls = "svg-i") => ICONS[n] ? `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>` : `<span class="nav-emoji" aria-hidden="true">${esc(n || "")}</span>`;
 
@@ -358,7 +365,7 @@ function nav(e) {
     const pg = $("p-" + e), h2 = pg && pg.querySelector(".card h2");
     if (h2 && meta && h2.textContent.trim().startsWith(meta.label)) h2.classList.add("dup-title");
     $$("#tabbar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === e));
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash(), "finances" === e && initFinances(), "pickup" === e && loadPickup()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash(), "finances" === e && initFinances(), "pickup" === e && loadPickup(), "ironing" === e && loadIroning()
 }
 
 // Bordure sous la barre du haut dès qu'on fait défiler.
@@ -602,15 +609,15 @@ async function loadLateAlerts() {
 
 function renderCatalogGrid() {
     const cats = {};
-    CAT.forEach(t => { const c = t.category || 'Divers'; (cats[c] = cats[c] || []).push(t); });
-    let html = '';
+    CAT.filter(t => isIroningItem(t) === (SERVICE === "repassage")).forEach(t => { const c = t.category || 'Divers'; (cats[c] = cats[c] || []).push(t); });
+    let html = SERVICE === "repassage" && !Object.keys(cats).length ? '<p class="pos-empty">Aucun article de repassage. Ajoutez-les dans le Catalogue (catégorie « Repassage »).</p>' : '';
     for (const [cat, items] of Object.entries(cats)) {
       html += `<div class="cat-group"><div class="cat-title">${esc(cat)}</div>
         <div class="cat-tiles">${items.map(t => `<button class="cat-tile" data-id="${t.id}" onclick="addToCart(${t.id})">
           <span class="cq" aria-hidden="true"></span>
           <span class="ci">${esc(t.icon)}</span>
           <span class="cn">${esc(t.name)}</span>
-          <span class="cp">${fmt(unitPrice(t))}${EXPRESS && t.price_express > 0 ? '<i class="xp">Express</i>' : ""}</span>
+          <span class="cp">${SERVICE === "repassage" && !(unitPrice(t) > 0) ? "Prix à définir" : fmt(unitPrice(t))}${EXPRESS && t.price_express > 0 ? '<i class="xp">Express</i>' : ""}</span>
         </button>`).join("")}</div></div>`;
     }
     $("catalog-grid").innerHTML = html;
@@ -641,7 +648,7 @@ function addToCart(e) {
         icon: a.icon,
         price: unitPrice(a),
         qty: 1
-    }), renderCart())
+    }), SERVICE === "repassage" && /^D[ÉE]TACHAGE/i.test(a.name) && $("o-stained") && ($("o-stained").checked = !0), renderCart())
 }
 
 function renderCart() {
@@ -690,7 +697,11 @@ function updateTotal() {
 }
 
 function setOrderType(a) {
-    orderType = a, $$("#order-type-tabs button").forEach((t, e) => t.classList.toggle("active", e === ("article" === a ? 0 : 1))), $("article-section").classList.toggle("hidden", "article" !== a), $("kilo-section").classList.toggle("hidden", "kilo" !== a), $("express-toggle") && $("express-toggle").classList.toggle("hidden", "kilo" === a), renderCart()
+    // « repassage » = commande par article, catalogue limité à la catégorie Repassage (voir ironing.js).
+    const svc = "repassage" === a ? "repassage" : "nettoyage", tab = "repassage" === a ? 2 : "kilo" === a ? 1 : 0;
+    "repassage" === a && (a = "article");
+    if (svc !== SERVICE) setService(svc);
+    orderType = a, $$("#order-type-tabs button").forEach((t, e) => t.classList.toggle("active", e === tab)), $("article-section").classList.toggle("hidden", "article" !== a), $("kilo-section").classList.toggle("hidden", "kilo" !== a), $("express-toggle") && $("express-toggle").classList.toggle("hidden", "kilo" === a), renderCart()
 }
 
 document.addEventListener("input", t => {
@@ -735,7 +746,9 @@ async function submitOrder() {
                 discount_reason: $("o-disc-reason")?.value || "",
                 acompte: parseInt($("o-acompte")?.value) || 0,
                 acompte_method: $("o-acompte-method")?.value || "Espèces",
-                express: "article" === orderType && EXPRESS
+                express: "article" === orderType && EXPRESS,
+                service: SERVICE,
+                stained: "repassage" === SERVICE && !!$("o-stained")?.checked
             },
             a = ("article" === orderType ? e.items = CART.map(t => ({
                 id: t.id,
@@ -744,7 +757,7 @@ async function submitOrder() {
                 method: "POST",
                 body: JSON.stringify(e)
             }));
-        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), EXPRESS && setExpress(false), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), showReceipt(a, "depot", { justCreated: true })
+        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), EXPRESS && setExpress(false), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", $("o-stained") && ($("o-stained").checked = !1), "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), showReceipt(a, "depot", { justCreated: true })
     } catch (t) {
         toast(t.message, "err")
     }
@@ -795,7 +808,7 @@ async function loadOrders() {
         e = $("os-q").value;
     try {
         var a = await api(`/api/orders?status=${t}&q=${encodeURIComponent(e)}&page=` + ordersPage);
-        $("orders-body").innerHTML = a.orders.map(t => `<tr style="cursor:pointer" onclick="showOrder(${t.id})">\n      <td><strong>${esc(t.code)}</strong></td>\n      <td class="truncate">${esc(t.client_name)}</td>\n      <td class="text-right">${fmt(t.total)}</td>\n      <td class="text-right" style="color:${0<t.balance?"var(--err)":"var(--ok)"}">${0<t.balance?fmt(t.balance):"Soldé"}</td>\n      <td><span class="badge badge-${t.status}">${statusLabel(t.status)}</span></td>\n      <td style="white-space:nowrap">${frDay(t.day)}</td>\n      <td><button class="btn-o btn-sm">Voir</button></td>\n    </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune commande</td></tr>', $("orders-pag").innerHTML = "", 1 < a.pages && (1 < ordersPage && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage--;loadOrders()">← Préc</button>'), $("orders-pag").innerHTML += `<span style="padding:8px">${ordersPage}/${a.pages}</span>`, ordersPage < a.pages) && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage++;loadOrders()">Suiv →</button>')
+        $("orders-body").innerHTML = a.orders.map(t => `<tr style="cursor:pointer" onclick="showOrder(${t.id})">\n      <td><strong>${esc(t.code)}</strong>${t.service === "repassage" ? ' <span class="badge badge-iron">Repassage</span>' : ""}</td>\n      <td class="truncate">${esc(t.client_name)}</td>\n      <td class="text-right">${fmt(t.total)}</td>\n      <td class="text-right" style="color:${0<t.balance?"var(--err)":"var(--ok)"}">${0<t.balance?fmt(t.balance):"Soldé"}</td>\n      <td><span class="badge badge-${t.status}">${orderStepLabel(t)}</span></td>\n      <td style="white-space:nowrap">${frDay(t.day)}</td>\n      <td><button class="btn-o btn-sm">Voir</button></td>\n    </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune commande</td></tr>', $("orders-pag").innerHTML = "", 1 < a.pages && (1 < ordersPage && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage--;loadOrders()">← Préc</button>'), $("orders-pag").innerHTML += `<span style="padding:8px">${ordersPage}/${a.pages}</span>`, ordersPage < a.pages) && ($("orders-pag").innerHTML += '<button class="btn-o btn-sm" onclick="ordersPage++;loadOrders()">Suiv →</button>')
     } catch (t) {
         toast(t.message, "err")
     }
@@ -807,7 +820,9 @@ function statusLabel(t) {
         traitement: "En traitement",
         pret: "Prêt",
         livre: "Livré",
-        annule: "Annulé"
+        annule: "Annulé",
+        detachage: "Détachage",
+        repassage: "Repassage"
     } [t] || t
 }
 
@@ -827,9 +842,10 @@ async function showOrder(t) {
         let s = `<div class="card od">
       <div class="od-top">
         <button class="btn-o btn-sm" onclick="nav('orders')">← Retour</button>
-        <h2>${esc(a.code)} <span class="badge badge-${a.status}">${statusLabel(a.status)}</span></h2>
+        <h2>${esc(a.code)} ${a.service === "repassage" ? '<span class="badge badge-iron">Repassage</span> ' : ""}<span class="badge badge-${a.status}">${orderStepLabel(a)}</span></h2>
       </div>
-      ${a.kind === "dette" ? `<p class="od-debt">📒 Dette antérieure reprise du cahier : elle se règle à la caisse mais ne compte pas dans le chiffre d'affaires.</p>` : a.status === "annule" ? "" : `<ol class="od-steps">${["depose","traitement","pret","livre"].map((k, i, arr) => { const cur = arr.indexOf(a.status); return `<li class="${i < cur ? "done" : i === cur ? "cur" : ""}"><i></i><span>${statusLabel(k)}</span></li>`; }).join("")}</ol>`}
+      ${a.kind === "dette" ? `<p class="od-debt">📒 Dette antérieure reprise du cahier : elle se règle à la caisse mais ne compte pas dans le chiffre d'affaires.</p>` : a.status === "annule" ? "" : `<ol class="od-steps" style="grid-template-columns:repeat(${orderSteps(a).length},1fr)">${orderSteps(a).map((k, i, arr) => { const cur = arr.indexOf(orderStepKey(a)); return `<li class="${i < cur ? "done" : i === cur ? "cur" : ""}"><i></i><span>${statusLabel(k)}</span></li>`; }).join("")}</ol>`}
+      ${a.service === "repassage" && a.stained ? '<p class="alert-box" style="margin:8px 0">Vêtements tachés : détachage avant repassage.</p>' : ""}
       <div class="od-facts">
         <div><span>Client</span><b>${esc(a.client_name)}</b>${a.phone ? `<small>${esc(a.phone)}</small>` : ""}</div>
         ${a.kind === "dette" ? `<div><span>Dette du</span><b>${frDay(a.day)}</b><small>saisie le ${new Date(a.created_at).toLocaleDateString("fr-FR")} par ${esc(a.created_by)}</small></div>
@@ -845,11 +861,13 @@ async function showOrder(t) {
             s += `<tr><td>${new Date(t.changed_at).toLocaleString("fr-FR")}</td><td>${t.old_status?statusLabel(t.old_status)+" → ":""}${statusLabel(t.new_status)}</td><td>${esc(t.changed_by)}</td><td>${esc(t.note||"")}</td></tr>`
         }), s += "</tbody></table></details>"), s += '<div class="od-actions">', d && (s += `<button class="btn btn-ok btn-sm" onclick="showPayModal(${a.id},${a.balance})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button>`), r.forEach(t => {
             var e = {
-                traitement: "▶ Traitement",
+                traitement: a.service === "repassage" ? (a.stained ? "▶ Détachage" : "▶ Repassage") : "▶ Traitement",
                 pret: "✅ Prêt",
                 livre: "📦 Livrer"
             } [t] || t;
-            s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
+            a.service === "repassage" && "pret" === t && "detachage" === a.stage
+              ? s += `<button class="btn btn-sm" onclick="advanceIroning(${a.id})">▶ Repassage</button>`
+              : s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
         }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
@@ -921,7 +939,7 @@ async function showEditOrderModal(orderId) {
             html += `<details style="margin:12px 0"><summary style="cursor:pointer;font-weight:600">➕ Ajouter un article</summary>`;
             html += `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:8px">`;
             // /api/catalog ne renvoie que les articles actifs, sans champ « active » : filtrer dessus vidait la liste.
-            catalog.filter(c => c.active !== false).forEach(c => {
+            catalog.filter(c => c.active !== false && isIroningItem(c) === (o.service === "repassage")).forEach(c => {
                 html += `<button class="btn-o btn-sm" style="text-align:left" onclick="editAddItem(${+c.id})">${esc(c.icon||"")} ${esc(c.name)} — ${fmt(c.price)}</button>`;
             });
             html += `</div></details>`;

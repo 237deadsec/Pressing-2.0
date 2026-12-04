@@ -151,8 +151,20 @@ async function sendToPhone(phone, payloadObj) {
   return { sent };
 }
 
+// Repassage seul : l'étape du traitement remplace « nettoyage ».
+const IRONING_TEXT = {
+  detachage: ['Détachage en cours', 'Nous enlevons les taches avant le repassage.'],
+  repassage: ['Repassage en cours', 'Vos vêtements sont en cours de repassage.'],
+};
+
+// Historique affiché au client : pour le repassage, le passage en traitement
+// est le début du détachage (vêtements tachés) ou du repassage.
+const historyStatus = (order, status) => (order.service === 'repassage' && status === 'traitement'
+  ? (order.stained ? 'detachage' : 'repassage') : status);
+
 async function notifyStatus(order, status) {
-  const [title, body] = STATUS_TEXT[status] || ['Mise à jour', ''];
+  const [title, body] = (status === 'traitement' && order.service === 'repassage' && IRONING_TEXT[order.stage])
+    || STATUS_TEXT[status] || ['Mise à jour', ''];
   return sendToPhone(order.phone, {
     title: `${title} · ${order.code}`, body, status, code: order.code,
     url: '/client/#' + encodeURIComponent(order.code),
@@ -169,7 +181,7 @@ module.exports = {
   CLIENT_COOKIE, CLIENT_SESSION_DAYS, phoneKey, SQL_PHONE_KEY, ensurePortalToken, newPortalToken,
   tokenPrint, PORTAL_TOKEN_RE, REVOKED, portalUrl,
   makeClientToken, readClientToken, readCookie, setClientCookie,
-  VAPID_PUBLIC_KEY, pushEnabled, notifyStatus: notifyStatusSafe, STATUS_TEXT, baseUrl,
+  VAPID_PUBLIC_KEY, pushEnabled, notifyStatus: notifyStatusSafe, STATUS_TEXT, baseUrl, historyStatus,
   notifyCustom: async (phone, payload) => {
     try { return await sendToPhone(phone, payload); }
     catch (e) { console.error('[push]', e.message); return { sent: 0, error: true }; }

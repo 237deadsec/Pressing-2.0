@@ -12,7 +12,13 @@
     { key: 'pret', label: 'Prêt' },
     { key: 'livre', label: 'Retiré' },
   ];
-  const STATUS = { depose: 'Déposé', traitement: 'En traitement', pret: 'Prêt à retirer', livre: 'Retiré', annule: 'Annulé' };
+  const STATUS = { depose: 'Déposé', traitement: 'En traitement', pret: 'Prêt à retirer', livre: 'Retiré', annule: 'Annulé', detachage: 'Détachage', repassage: 'Repassage' };
+  // Repassage seul : l'étape « traitement » devient détachage puis repassage.
+  const isIron = (o) => o.service === 'repassage';
+  const statusText = (o) => (isIron(o) && o.status === 'traitement'
+    ? (o.stage === 'detachage' ? 'Détachage en cours' : 'Repassage en cours') : (STATUS[o.status] || o.status));
+  const stepLabel = (o, s) => (isIron(o) && s.key === 'traitement' ? (o.stage === 'detachage' ? 'Détachage' : 'Repassage') : s.label);
+  const stateKey = (o) => o.status + '/' + (o.stage || '');
   const ACTIVE = ['depose', 'traitement', 'pret'];
   const REFRESH_MS = 30000;
 
@@ -184,7 +190,7 @@
     me = data;
     store.set('pt_link', data.link);
     if (!pathToken || pathToken !== data.link) history.replaceState(null, '', '/client/' + data.link + location.hash);
-    prev = new Map(data.orders.map((o) => [o.code, o.status]));
+    prev = new Map(data.orders.map((o) => [o.code, stateKey(o)]));
     render(true);
     checkPush();
     clearInterval(timer);
@@ -203,18 +209,18 @@
     const changed = [];
     for (const o of r.data.orders) {
       const before = prev.get(o.code);
-      if (before && before !== o.status) changed.push(o);
+      if (before && before !== stateKey(o)) changed.push(o);
     }
     me = r.data;
-    prev = new Map(me.orders.map((o) => [o.code, o.status]));
+    prev = new Map(me.orders.map((o) => [o.code, stateKey(o)]));
     render(false);
     for (const o of changed) {
-      toast(`${o.code} : ${STATUS[o.status] || o.status}`);
+      toast(`${o.code} : ${statusText(o)}`);
       const el = document.getElementById('o-' + o.code);
       if (el) { el.classList.remove('pt-flash'); void el.offsetWidth; el.classList.add('pt-flash'); }
       // Pas d'abonnement push sur cet appareil : notification locale.
       if (pushState !== 'on' && 'Notification' in window && Notification.permission === 'granted' && swReg)
-        swReg.showNotification(`${STATUS[o.status]} · ${o.code}`, { body: 'Votre commande a avancé.', icon: '/icons/icon-192.png', tag: o.code });
+        swReg.showNotification(`${statusText(o)} · ${o.code}`, { body: 'Votre commande a avancé.', icon: '/icons/icon-192.png', tag: o.code });
     }
     if (manual && !changed.length) toast('À jour ✔');
   }
@@ -222,6 +228,7 @@
   function stepTimes(o) {
     const t = {};
     for (const h of o.history) if (!t[h.status]) t[h.status] = h.at;
+    if (!t.traitement) t.traitement = t.detachage || t.repassage;
     return t;
   }
 
@@ -233,7 +240,7 @@
       : `<ol class="pt-steps${grow ? ' pt-grow' : ''}" style="--p:${p}" aria-label="Avancement">${STEPS.map((s, k) => {
           const cls = k < o.step ? 'pt-done' : k === o.step ? 'pt-done pt-now' : '';
           return `<li class="pt-step ${cls}" style="--k:${k}"${k === o.step ? ' aria-current="step"' : ''}><span class="pt-dot">${k < o.step || o.step === 3 ? ico('livre') : ico(s.key)}</span>
-            <b>${s.label}</b><time>${times[s.key] ? fmtDate(times[s.key], true) : ''}</time></li>`;
+            <b>${esc(stepLabel(o, s))}</b><time>${times[s.key] ? fmtDate(times[s.key], true) : ''}</time></li>`;
         }).join('')}</ol>`;
     const lines = o.type === 'kilo'
       ? `<li><span>⚖️ ${esc(o.weight)} kg × ${money(o.price_kg)}</span><span>${money(o.subtotal)}</span></li>${o.kilo_items ? `<li><span class="pt-muted">${esc(o.kilo_items)}</span></li>` : ''}`
@@ -247,7 +254,7 @@
         : `<div class="pt-promise">${ico('cal')} Retrait prévu : ${fmtDate(o.promise_date)}</div>`) : '';
     return `<article class="pt-glass pt-order pt-in pt-s-${esc(o.status)} pt-is-${esc(o.status)}" id="o-${esc(o.code)}" style="animation-delay:${Math.min(i, 8) * 0.05}s">
       <div class="pt-order-top"><div><div class="pt-code">${esc(o.code)}</div><div class="pt-date">Déposé ${fmtDate(o.created_at)}</div></div>
-        <span class="pt-pill pt-s-${esc(o.status)}">${esc(STATUS[o.status] || o.status)}</span></div>
+        <span class="pt-pill pt-s-${esc(o.status)}">${esc(statusText(o))}</span></div>
       ${steps}${promise}${money2}
       <details class="pt-more"><summary>Détails</summary><div class="pt-more-body">
         <ul class="pt-lines">${lines}
