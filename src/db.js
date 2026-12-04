@@ -382,12 +382,49 @@ async function initDBUnlocked() {
       [JSON.stringify(DEFAULT_LAYOUT)]);
   }
 
+  // Facture émise dès le premier encaissement (avant : seulement au retrait).
+  // invoiced_at = date d'émission ; portal_sent_at = lien de suivi envoyé au client.
+  await addColumn('orders', 'invoiced_at', 'TEXT');
+  await addColumn('clients', 'portal_sent_at', 'TEXT');
+  await createIndex('ix_orders_client', 'orders', 'client_id');
+  if (await q1('SELECT 1 FROM settings WHERE key=$1', ['invoice_seq'])
+      && !(await q1("SELECT 1 FROM settings WHERE key='backfill_20261204'"))) {
+    await backfill20261204();
+  }
+
   const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'+237 6 89 42 37 71', shop_niu:'', shop_rccm:'', shop_email:'',
     kilo_price:'700', default_delay:'2', invoice_seq:'1', order_seq:'0',
     max_discount_percent:'100',
     invoice_format:'A6', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };
   for (const [k, v] of Object.entries(DEFAULTS))
     await q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING', [k, v]);
+}
+
+/* Rattrapage du 2026-12-04 (une seule fois, dans une transaction) :
+   1. factures déjà émises : date d'émission = date de retrait ;
+   2. commandes déjà encaissées sans facture : facture créée, numérotée dans
+      l'ordre du premier paiement, datée de ce paiement. */
+async function backfill20261204() {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('UPDATE orders SET invoiced_at = delivered_at WHERE invoice_no IS NOT NULL AND invoiced_at IS NULL');
+    const todo = (await c.query(`SELECT o.id, MIN(p.created_at) first_pay FROM orders o JOIN payments p ON p.order_id = o.id
+      WHERE o.invoice_no IS NULL AND o.status <> 'annule' GROUP BY o.id HAVING SUM(p.amount) > 0
+      ORDER BY MIN(p.created_at), o.id`)).rows;
+    for (const o of todo) {
+      const r = (await c.query("UPDATE settings SET value = (CAST(value AS INTEGER)+1)::TEXT WHERE key='invoice_seq' RETURNING value")).rows[0];
+      await c.query('UPDATE orders SET invoice_no=$1, invoiced_at=$2 WHERE id=$3',
+        ['FAC-' + String(parseInt(r.value)).padStart(5, '0'), o.first_pay, o.id]);
+    }
+    await c.query("INSERT INTO settings(key,value) VALUES('backfill_20261204',$1) ON CONFLICT(key) DO NOTHING",
+      [JSON.stringify({ at: new Date().toISOString(), invoices: todo.length })]);
+    await c.query('COMMIT');
+    if (todo.length) console.log(`[migration] ${todo.length} facture(s) créée(s) pour des commandes déjà encaissées`);
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { c.release(); }
 }
 
 module.exports = { pool, q, q1, qAll, initDB, SCHEMA_SIG, dbTiming };

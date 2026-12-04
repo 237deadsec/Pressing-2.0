@@ -151,6 +151,13 @@ async function sendToPhone(phone, payloadObj) {
   return { sent };
 }
 
+// Numéro à prévenir : celui de la commande, sinon celui de la fiche client.
+async function orderPhone(order) {
+  if (phoneKey(order.phone) || !order.client_id) return order.phone;
+  const c = await q1('SELECT phone FROM clients WHERE id=$1', [order.client_id]);
+  return c && c.phone;
+}
+
 // Repassage seul : l'étape du traitement remplace « nettoyage ».
 const IRONING_TEXT = {
   detachage: ['Détachage en cours', 'Nous enlevons les taches avant le repassage.'],
@@ -165,7 +172,7 @@ const historyStatus = (order, status) => (order.service === 'repassage' && statu
 async function notifyStatus(order, status) {
   const [title, body] = (status === 'traitement' && order.service === 'repassage' && IRONING_TEXT[order.stage])
     || STATUS_TEXT[status] || ['Mise à jour', ''];
-  return sendToPhone(order.phone, {
+  return sendToPhone(await orderPhone(order), {
     title: `${title} · ${order.code}`, body, status, code: order.code,
     url: '/client/#' + encodeURIComponent(order.code),
   });

@@ -80,13 +80,15 @@ router.use(async (req, res, next) => {
 
 const STEP_OF = { depose: 0, traitement: 1, pret: 2, livre: 3 };
 
-/* GET /api/portal/me — profil + commandes (50 dernières) */
+/* GET /api/portal/me — profil + commandes (50 dernières).
+   Commandes de ce numéro (toutes fiches confondues) et de cette fiche (même
+   saisies sans numéro ou avec un numéro changé depuis). */
 router.get('/me', async (req, res) => {
   const key = req.phoneKey;
   const orders = await qAll(
     `SELECT id, code, type, client_name, items, weight, price_kg, kilo_items, subtotal, discount, total,
             status, promise_date, created_at, delivered_at, invoice_no, service, stained, stage
-       FROM orders WHERE ${P.SQL_PHONE_KEY('phone')}=$1 ORDER BY id DESC LIMIT 50`, [key]);
+       FROM orders WHERE ${P.SQL_PHONE_KEY('phone')}=$1 OR client_id=$2 ORDER BY id DESC LIMIT 50`, [key, req.portalClient.id]);
   const ids = orders.map((o) => o.id);
   const [paid, hist] = ids.length ? await Promise.all([
     qAll('SELECT order_id, COALESCE(SUM(amount),0)::int t FROM payments WHERE order_id = ANY($1) GROUP BY order_id', [ids]),

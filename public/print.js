@@ -415,7 +415,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
     const L = layoutOf(S);
     const { fmt, orient } = resolveFormat('facture', S, opts.fmt, opts.orient);
     const kind = L.title_invoice + (opts.duplicata ? ' — DUPLICATA' : '');
-    const issued = o.delivered_at || o.created_at;
+    const issued = o.invoiced_at || o.delivered_at || o.created_at;
     const title = `Facture ${o.invoice_no || o.code}`;
     const words = L.show_amount_words ? `Arrêtée la présente facture à la somme de <span class="b">${h(amountInWords(o.total))}</span>.` : '';
     const pays = L.show_payments && o.payments && o.payments.length
