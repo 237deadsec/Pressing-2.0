@@ -8,11 +8,11 @@ const { loginAs, api } = require('./helpers');
 test.describe.configure({ mode: 'serial' });
 
 const PHONE = '696 11 22 33';
-let link, path, orderId, orderCode, firstItem;
+let link, path, orderId, orderCode, firstItem, firstPrice;
 
 test('la caisse obtient un lien personnel au premier passage du client', async ({ page }) => {
   await loginAs(page, 'gerant');
-  firstItem = (await api(page, 'GET', '/api/catalog'))[0].id;
+  ({ id: firstItem, price: firstPrice } = (await api(page, 'GET', '/api/catalog'))[0]);
   const o = await api(page, 'POST', '/api/orders', { client: 'Awa Portail', phone: PHONE, payment: 'Crédit', acompte: 500, type: 'article', items: [{ id: firstItem, qty: 2 }] });
   expect(o.portal_link_new).toBe(true);
   expect(o.portal_url).toMatch(/\/client\/[\w-]{24}$/);
@@ -44,7 +44,9 @@ test('le client confirme son numéro puis suit sa commande étape par étape', a
   const card = c.locator(`#o-${orderCode}`);
   await expect(card).toBeVisible();
   await expect(card.locator('.pt-pill')).toHaveText('Déposé');
-  await expect(card.locator('.pt-left')).toHaveText(/^1\s?500\sF$/);
+  // Reste à payer : 2 articles moins l'acompte de 500 (le prix dépend du catalogue de départ).
+  const left = String(firstPrice * 2 - 500).replace(/\B(?=(\d{3})+$)/g, '\\s?');
+  await expect(card.locator('.pt-left')).toHaveText(new RegExp(`^${left}\\sF$`));
   await expect(card.locator('.pt-step[aria-current="step"] b')).toHaveText('Déposé');
 
   // Le personnel fait avancer la commande ; le client actualise.
