@@ -295,6 +295,42 @@
       </div>
     </div>
 
+    <!-- FINANCES : caisse, clôtures, versements, créances -->
+    <div class="page" id="p-finances">
+      <div class="card">
+        <div class="card-head"><h2>Finances</h2>
+          <div class="search-bar" style="margin:0">
+            <input id="fin-from" type="date" aria-label="Du"> <span class="range-sep">→</span> <input id="fin-to" type="date" aria-label="Au">
+            <button class="btn btn-sm" onclick="loadFinances()">Afficher</button>
+          </div>
+        </div>
+        <div id="fin-content"></div>
+      </div>
+      <div class="card mt-16" id="fin-deposit-card" hidden>
+        <h2>Faire un versement</h2>
+        <p class="card-sub">Argent sorti de la caisse (dépôt en banque, remise au gérant…). On verse l'argent d'une journée clôturée : clôturez d'abord la journée.</p>
+        <div class="ex-form">
+          <div class="form-group"><label for="fin-amount">Montant (F)</label><input id="fin-amount" type="number" min="1" step="1" inputmode="numeric"></div>
+          <div class="form-group"><label for="fin-dest">Destination</label><select id="fin-dest"></select></div>
+          <div class="form-group"><label for="fin-ref">Référence (bordereau…)</label><input id="fin-ref" maxlength="100"></div>
+          <div class="form-group"><label for="fin-note">Remarque</label><input id="fin-note" maxlength="300"></div>
+          <button class="btn ex-save" onclick="saveDeposit()">Enregistrer le versement</button>
+        </div>
+      </div>
+      <div class="card mt-16">
+        <div class="card-head"><h2>Versements</h2></div>
+        <div id="fin-deposits" style="overflow-x:auto"></div>
+      </div>
+      <div class="card mt-16">
+        <div class="card-head"><h2>Clôtures</h2></div>
+        <div id="fin-closings" style="overflow-x:auto"></div>
+      </div>
+      <div class="card mt-16" id="fin-creances-card" hidden>
+        <div class="card-head"><h2>Créances</h2><button class="btn-o btn-sm" onclick="nav('creances')">Voir toutes les créances</button></div>
+        <div id="fin-creances" style="overflow-x:auto"></div>
+      </div>
+    </div>
+
     <!-- CLÔTURE DU JOUR (P4.0) -->
     <div class="page" id="p-cash">
       <div class="card">
@@ -408,7 +444,7 @@
             <button class="btn btn-sm" onclick="savePrintLayout()">Enregistrer</button>
           </div>
         </div>
-        <p style="color:var(--txt2);font-size:.85rem;margin-bottom:16px">Bons, factures et récapitulatifs en A4, A5 ou ticket 80 mm. Tout ce que vous modifiez ici apparaît aussitôt dans l'aperçu.</p>
+        <p style="color:var(--txt2);font-size:.85rem;margin-bottom:16px">Bons et factures sur le papier de l'Epson (105 × 148 mm, A4 complet si ça déborde), récapitulatifs en A4. Tout ce que vous modifiez ici apparaît aussitôt dans l'aperçu.</p>
         <div class="pl-layout">
           <div class="pl-form">
             <h3 class="pl-h">Identité sur les documents</h3>
@@ -450,11 +486,11 @@
             <h3 class="pl-h">Formats</h3>
             <div class="grid2">
               <div class="form-group"><label>Bon de dépôt</label>
-                <select id="pl-bon_format"><option value="A5">A5 (demi-A4)</option><option value="A4">A4</option><option value="T80">Ticket 80 mm</option></select></div>
+                <select id="pl-bon_format"><option value="A6">Demi-A4 debout 105 × 148</option><option value="A5">A5 couché 210 × 148</option><option value="A4">A4</option><option value="T80">Ticket 80 mm</option></select></div>
               <div class="form-group"><label>Sens du bon</label>
                 <select id="pl-bon_orientation"><option value="portrait">Portrait (A5 : couchée 210 × 148)</option><option value="landscape">Paysage (A5 : debout 148 × 210)</option></select></div>
               <div class="form-group"><label>Facture</label>
-                <select id="s-invoice-fmt"><option value="A4">A4</option><option value="A5">A5 (demi-A4)</option><option value="T80">Ticket 80 mm</option></select></div>
+                <select id="s-invoice-fmt"><option value="A6">Demi-A4 debout 105 × 148</option><option value="A5">A5 couché 210 × 148</option><option value="A4">A4</option><option value="T80">Ticket 80 mm</option></select></div>
               <div class="form-group"><label>Sens de la facture</label>
                 <select id="pl-invoice_orientation"><option value="portrait">Portrait (A5 : couchée 210 × 148)</option><option value="landscape">Paysage (A5 : debout 148 × 210)</option></select></div>
               <div class="form-group"><label>Taille du texte (pt)</label><input id="pl-font_size_pt" type="number" min="8" max="14"></div>
@@ -494,6 +530,7 @@
                 <option value="bon">Bon de dépôt</option>
                 <option value="recap">Récapitulatif client</option>
                 <option value="test-A4">Page de test A4</option>
+                <option value="test-A6">Page de test 105 × 148</option>
                 <option value="test-A5">Page de test A5</option>
                 <option value="test-T80">Page de test ticket 80 mm</option>
               </select></div>

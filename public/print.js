@@ -21,16 +21,19 @@
 (function (global) {
   'use strict';
 
-  const PAPER = { A4: [210, 297], A5: [210, 148], T80: [80, 200] };
-  const ORIENTATIONS = { A4: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
-  const FORMATS = { bon: ['A5', 'A4', 'T80'], facture: ['A4', 'A5', 'T80'], recap: ['A4'], test: ['A4', 'A5', 'T80'] };
-  const FORMAT_LABEL = { A4: 'A4 complet', A5: 'A5 (demi-A4)', T80: 'Ticket 80 mm' };
+  const PAPER = { A4: [210, 297], A6: [105, 148], A5: [210, 148], T80: [80, 200] };
+  const ORIENTATIONS = { A4: ['portrait'], A6: ['portrait'], A5: ['portrait', 'landscape'], T80: ['portrait'] };
+  const FORMATS = { bon: ['A6', 'A5', 'A4', 'T80'], facture: ['A6', 'A5', 'A4', 'T80'], recap: ['A4'], test: ['A4', 'A6', 'A5', 'T80'] };
+  /* Petits formats de l'Epson : quand le document déborde, on passe à l'A4 complet.
+     A6 = papier d'Obam (04/12/2026) : 105 mm de large × 148 mm de haut, debout. */
+  const HALF = ['A6', 'A5'];
+  const FORMAT_LABEL = { A4: 'A4 complet', A6: 'Demi-A4 debout 105 × 148', A5: 'A5 couché 210 × 148', T80: 'Ticket 80 mm' };
   const MM_PX = 96 / 25.4;
   // Ticket : largeur imprimable usuelle 72 mm sur un rouleau de 80 mm.
   const TICKET_SIDE_MM = 4;
 
   const DEFAULT_LAYOUT = {
-    bon_format: 'A5', bon_orientation: 'portrait', invoice_orientation: 'portrait',
+    bon_format: 'A6', bon_orientation: 'portrait', invoice_orientation: 'portrait',
     style: 'sobre', accent_color: '#2f5df4',
     margin_top_mm: 8, margin_side_mm: 8, font_size_pt: 10, font_family: 'jakarta',
     show_logo: true, show_address: true, show_phone: true, show_niu: true, show_rccm: true, show_email: true,
@@ -136,7 +139,9 @@
     const font = L.font_family === 'mono' ? "'Courier New',Courier,monospace"
       : L.font_family === 'arial' ? 'Arial,Helvetica,sans-serif'
         : "'Jakarta',Arial,Helvetica,sans-serif";
-    const mt = ticket ? 2 : L.margin_top_mm, ms = ticket ? TICKET_SIDE_MM : L.margin_side_mm;
+    const small = w <= 120;  // 105 × 148 : marges réduites (LQ-590 : 3 mm côtés, 4,2 mm haut/bas minimum)
+    const mt = ticket ? 2 : small ? Math.min(5, L.margin_top_mm) : L.margin_top_mm;
+    const ms = ticket ? TICKET_SIDE_MM : small ? Math.min(5, L.margin_side_mm) : L.margin_side_mm;
     // Ticket : hauteur provisoire, recalculée sur le contenu au moment d'imprimer.
     const pageRule = `@page{size:${w}mm ${hh}mm;margin:${mt}mm ${ms}mm}`;
     return `
@@ -215,6 +220,20 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
 .narrow .totals td{padding:.5mm 1.5mm}.narrow .totals .grand td{padding:1.2mm 2mm}
 .narrow .code-box{margin-top:2.5mm}.narrow .cards{margin-top:2.5mm}.narrow .items,.narrow .sum{margin-top:2.5mm}
 .narrow .card .val{margin-top:.4mm}.narrow .shop-lines{margin-top:.6mm}
+/* Demi-A4 debout 105 × 148 : texte resserré pour qu'une commande courante
+   tienne sur une feuille ; au-delà, l'aperçu passe en A4 complet. */
+.strip{font-size:.8em;line-height:1.15}.strip .head{gap:2mm;padding-bottom:1.2mm}
+.strip .shop-name{font-size:1.1em}.strip .doc-kind{font-size:1.1em}.strip .logo{max-height:8mm;max-width:18mm}
+.strip .shop-lines{margin-top:.3mm}.strip .doc-meta{margin-top:.3mm}
+.strip .cards{gap:1.5mm;margin-top:1.5mm}.strip .card{padding:.8mm 1.5mm}.strip .card .label{font-size:.85em}
+.strip .card .muted{display:none}
+.strip .code-box{margin-top:1.5mm;padding:.8mm 2mm}.strip .code-box .code{font-size:1.25em}
+.strip .items,.strip .sum{margin-top:1.5mm}
+.strip .items thead th{padding:.6mm .8mm}.strip .items tbody td{padding:.4mm .8mm}
+.strip .items th,.strip .items td{word-break:break-word}
+.strip .totals td{padding:.2mm 1mm}.strip .totals .grand td{padding:.6mm 1.2mm}
+.strip .sign{display:none}.strip .foot{margin-top:1.2mm;padding-top:.8mm}.strip .foot .thanks{margin-top:.5mm}
+.strip .words{font-size:.9em}
 /* A5 paysage : deux colonnes */
 .cols{display:flex;gap:6mm;align-items:flex-start}.cols>div{flex:1 1 50%;min-width:0}
 .compact{line-height:1.25}.compact .head{padding-bottom:2mm}.compact .cards,.compact .code-box,.compact .items,.compact .sum{margin-top:2.5mm}
@@ -243,7 +262,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
   function page(title, fmt, orient, L, body, kind) {
     const [w, hh] = pageSize(fmt, orient);
     const ticket = fmt === 'T80';
-    const cls = ticket ? 'ticket' : (w < 200 ? 'narrow ' : '') + (hh <= 150 ? 'compact ' : '') + (L.style === 'couleur' ? 'couleur' : 'sobre');
+    const cls = ticket ? 'ticket' : (w < 200 ? 'narrow ' : '') + (w <= 120 ? 'strip ' : '') + (hh <= 150 ? 'compact ' : '') + (L.style === 'couleur' ? 'couleur' : 'sobre');
     return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${h(title)}</title>
 <style>${styles(fmt, orient, L, ticket)}</style></head><body class="${cls}" data-kind="${h(kind)}" data-format="${h(fmt)}">${body}</body></html>`;
   }
@@ -603,7 +622,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
     const [w, hh] = pageSize(doc.fmt, doc.orient);
     return `Feuille <b>${doc.fmt} ${isWide(doc.fmt, doc.orient) ? 'couchée' : 'debout'}</b>, ${w} × ${hh} mm. ` +
       `Fenêtre d'impression : format <b>${doc.fmt}</b>, échelle 100 %, marges « Par défaut », sans en-têtes ni pieds de page` +
-      (doc.fmt === 'A5' ? `. Epson LQ-590 : guide papier à ${w} mm.` : '.');
+      (HALF.includes(doc.fmt) ? `. Epson LQ-590 : guide papier à ${w} mm.` : '.');
   }
 
   /* ── Fenêtre d'impression (aperçu + choix du format) ─────────────── */
@@ -656,7 +675,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
       if (d !== doc) return;                        // un autre rendu a pris la place
       const note = $('pd-fit');
       if (!note) return;
-      if (d.fmt === 'A5' && pages > 1 && !state.manual && FORMATS[cfg.kind].includes('A4')) {
+      if (HALF.includes(d.fmt) && pages > 1 && !state.manual && FORMATS[cfg.kind].includes('A4')) {
         state.fmt = 'A4'; state.orient = 'portrait';
         state.auto = `Trop d'articles pour un demi-A4 (il faudrait ${pages} demi-feuilles) : <b>A4 complet</b> choisi automatiquement. ` +
           'Vous pouvez revenir au demi-A4 avec la liste « Format ».';
@@ -667,7 +686,7 @@ l'échelle (100 %) et les marges (« Par défaut »).</div>
       let msg = '';
       if (d.fmt === 'A4' && state.auto) msg = state.auto;
       else if (pages > 1) msg = `Ce document tient sur <b>${pages} feuilles ${h(FORMAT_LABEL[d.fmt])}</b>.` +
-        (d.fmt === 'A5' && FORMATS[cfg.kind].includes('A4') ? ' Choisissez « A4 complet » pour tout avoir sur une seule feuille.' : '');
+        (HALF.includes(d.fmt) && FORMATS[cfg.kind].includes('A4') ? ' Choisissez « A4 complet » pour tout avoir sur une seule feuille.' : '');
       note.innerHTML = msg;
       note.style.display = msg ? '' : 'none';
       if (box.querySelector('.print-preview')) box.querySelector('.print-preview').dataset.pages = String(pages);
