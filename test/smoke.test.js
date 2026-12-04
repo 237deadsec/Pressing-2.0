@@ -396,6 +396,51 @@ describe('base vierge', () => {
     assert.equal(r.data.day, today, 'le caissier clôture seulement le jour même');
   });
 
+  test('finances : espèces en caisse, versements pris sur l\'argent clôturé', async () => {
+    const gerant = await login(srv.base, 'gerant', 'nouveau-mdp');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const superviseur = await login(srv.base, 'superviseur', '2345');
+    const ok = (r) => assert.equal(r.status, 200, JSON.stringify(r.data));
+
+    assert.equal((await caissier('GET', '/api/finances')).status, 403, 'la caisse ne voit pas les finances');
+    let r = await gerant('GET', '/api/finances?from=2026-11-01&to=2030-01-01');
+    ok(r);
+    const counted = (await sql(name, 'SELECT COALESCE(SUM(counted_cash),0)::int v FROM cash_closings')).rows[0].v;
+    assert.equal(r.data.cash.closed_available, counted, 'argent clôturé = somme des espèces comptées');
+    assert.equal(r.data.cash.in_till, r.data.cash.closed_available + r.data.cash.open_expected);
+    assert.equal(r.data.closings.length, r.data.period.closings_n);
+    const before = r.data.cash;
+
+    // Pas plus que l'argent clôturé ; destination contrôlée ; superviseur sans le droit
+    r = await gerant('POST', '/api/finances/deposits', { amount: before.closed_available + 1, destination: 'Banque' });
+    assert.equal(r.status, 409);
+    r = await gerant('POST', '/api/finances/deposits', { amount: 100, destination: 'Casino' });
+    assert.equal(r.status, 400);
+    r = await gerant('POST', '/api/finances/deposits', { amount: 100, destination: 'Autre' });
+    assert.equal(r.status, 400, 'destination « Autre » sans remarque');
+    assert.equal((await superviseur('POST', '/api/finances/deposits', { amount: 100, destination: 'Banque' })).status, 403);
+    assert.equal((await superviseur('GET', '/api/finances')).status, 200);
+
+    r = await gerant('POST', '/api/finances/deposits', { amount: 300, destination: 'Banque', reference: 'BD-42' });
+    ok(r);
+    const dep = r.data;
+    r = await gerant('GET', '/api/finances?from=2026-11-01&to=2030-01-01');
+    assert.equal(r.data.cash.closed_available, before.closed_available - 300);
+    assert.equal(r.data.cash.in_till, before.in_till - 300);
+    assert.equal(r.data.period.deposits, 300);
+    assert.equal(r.data.deposits[0].reference, 'BD-42');
+
+    // Annulation : l'argent revient, la ligne reste en base
+    ok(await gerant('DELETE', '/api/finances/deposits/' + dep.id));
+    assert.equal((await gerant('DELETE', '/api/finances/deposits/' + dep.id)).status, 404);
+    r = await gerant('GET', '/api/finances');
+    assert.equal(r.data.cash.closed_available, before.closed_available);
+    const row = (await sql(name, 'SELECT deleted_by FROM cash_deposits WHERE id=$1', [dep.id])).rows[0];
+    assert.equal(row.deleted_by, 'gerant');
+    r = await gerant('GET', '/api/activity-log?action=create_deposit');
+    assert.equal(r.data.total, 1);
+  });
+
   test('relances des commandes prêtes non retirées (P4.8)', async () => {
     const gerant = await login(srv.base, 'gerant', 'nouveau-mdp');
     const caissier = await login(srv.base, 'caissier', '1234');

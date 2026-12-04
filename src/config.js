@@ -26,6 +26,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EXPENSE_CATEGORIES = ['Produits de lavage', 'Électricité', 'Eau', 'Loyer', 'Salaires',
   'Transport', 'Entretien / réparations', 'Fournitures', 'Autre'];
 const EXPENSE_METHODS = ['Espèces', 'Mobile Money', 'Virement'];
+// Versements : où part l'argent sorti de la caisse
+const DEPOSIT_DESTINATIONS = ['Banque', 'Mobile Money', 'Remis au gérant', 'Autre'];
 
 const TRANSITIONS = {
   depose: ['traitement'], traitement: ['pret'], pret: ['livre'], livre: [], annule: []
@@ -51,7 +53,8 @@ const DEFAULT_PERMISSIONS = {
     'users.manage': false, 'activity.view': false, 'backup.create': false,
     'expenses.view': false, 'expenses.create': true, 'expenses.manage': false,
     'cash.close': true, 'cash.view': false,
-    'debts.create': false
+    'debts.create': false,
+    'finances.view': false, 'deposits.manage': false
   },
   superviseur: {
     'orders.create': true, 'orders.view': true, 'orders.edit': true,
@@ -65,7 +68,8 @@ const DEFAULT_PERMISSIONS = {
     'users.manage': false, 'activity.view': true, 'backup.create': false,
     'expenses.view': true, 'expenses.create': true, 'expenses.manage': false,
     'cash.close': true, 'cash.view': true,
-    'debts.create': true
+    'debts.create': true,
+    'finances.view': true, 'deposits.manage': false
   },
   gerant: {
     'orders.create': true, 'orders.view': true, 'orders.edit': true,
@@ -79,7 +83,8 @@ const DEFAULT_PERMISSIONS = {
     'users.manage': true, 'activity.view': true, 'backup.create': true,
     'expenses.view': true, 'expenses.create': true, 'expenses.manage': true,
     'cash.close': true, 'cash.view': true,
-    'debts.create': true
+    'debts.create': true,
+    'finances.view': true, 'deposits.manage': true
   }
 };
 
@@ -107,7 +112,7 @@ function resetPermissions() {
 module.exports = {
   PORT, SESSION_SECRET, IS_PROD, APP_TZ,
   ROLES, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE,
-  EXPENSE_CATEGORIES, EXPENSE_METHODS,
+  EXPENSE_CATEGORIES, EXPENSE_METHODS, DEPOSIT_DESTINATIONS,
   TRANSITIONS, CANCELLABLE,
   pad, localDate, fail,
   DEFAULT_PERMISSIONS,
