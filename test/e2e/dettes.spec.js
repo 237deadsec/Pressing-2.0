@@ -66,6 +66,9 @@ test('API : tout ou rien, numéros DA-, hors chiffre d’affaires, réglée olde
   const pay = await api(page, 'POST', `/api/clients/${cid}/pay`, { amount: 4000, method: 'Espèces' });
   expect(pay.applied.map((a) => a.amount)).toEqual([3000, 1000]);
   expect(pay.applied[0].order_id).toBe(r.created[0].id);
+  // Une dette du cahier n'est pas une vente : aucune facture.
+  expect(pay.applied.every((a) => a.invoice_no === null)).toBe(true);
+  expect((await api(page, 'GET', `/api/orders/${r.created[0].id}`)).invoice_no).toBeFalsy();
   expect((await api(page, 'GET', `/api/clients/${cid}`)).due).toBe(1500);
 
   // L'argent reçu entre dans les encaissements (et la caisse du jour), pas dans le CA.
