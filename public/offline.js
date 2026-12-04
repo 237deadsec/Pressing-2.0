@@ -228,6 +228,7 @@
     const u = user(), S = settings();
     if (!String(b.client || '').trim()) throw new Error('Nom du client requis');
     let items = null, weight = null, price_kg = null, kilo_items = null, subtotal = 0;
+    if (b.type === 'kilo' && b.service === 'repassage') throw new Error('Le repassage se saisit par article');
     if (b.type === 'kilo') {
       weight = Math.round(+b.weight * 100) / 100;
       if (!(weight > 0) || weight > 1000) throw new Error('Poids invalide');
@@ -242,6 +243,10 @@
         const qty = Math.floor(+it.qty);
         if (!c || !(qty > 0) || qty > 1000) throw new Error('Article invalide');
         const price = b.express && c.price_express > 0 ? c.price_express : c.price;
+        // Repassage seul : mêmes règles que checkServiceItem (src/routes/orders.js).
+        const ironing = (c.category || '') === 'Repassage', wantIron = b.service === 'repassage';
+        if (ironing !== wantIron) throw new Error(wantIron ? `« ${c.name} » n'est pas un article de repassage` : `« ${c.name} » est un article de repassage : faites un bon de repassage séparé`);
+        if (wantIron && !(price > 0)) throw new Error(`Tarif de « ${c.name} » à définir dans le Catalogue`);
         subtotal += price * qty;
         return { id: c.id, name: c.name, icon: c.icon, price, qty, express: !!b.express };
       });
@@ -284,6 +289,7 @@
     const paid = payments.reduce((s, p) => s + p.amount, 0);
     const view = Object.assign({
       id: -Date.now(), uuid: id, client_uuid: id, local: true, code, type: b.type === 'kilo' ? 'kilo' : 'article',
+      service: b.service === 'repassage' ? 'repassage' : 'nettoyage', stained: b.service === 'repassage' && !!b.stained,
       client_name: name, phone, status: 'depose', payment_mode: b.payment,
       promise_date: /^\d{4}-\d{2}-\d{2}$/.test(b.promise_date || '') ? b.promise_date : null,
       day, created_at: at, created_by: u.username, track_token: tok, payments, paid_total: paid,

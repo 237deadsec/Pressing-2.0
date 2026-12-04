@@ -2,6 +2,7 @@ const { Router } = require('../router');
 const { q1, qAll } = require('../db');
 const { fail } = require('../config');
 const { publicSettings } = require('../helpers');
+const { historyStatus } = require('../portal');
 
 const router = Router();
 
@@ -21,11 +22,12 @@ router.get('/:token', async (req, res) => {
   res.json({
     shop_name: settings.shop_name, shop_phone: settings.shop_phone, shop_logo: settings.invoice_logo,
     code: o.code, client_name: o.client_name, status: o.status,
+    service: o.service || 'nettoyage', stage: o.stage || null,
     items: o.items, type: o.type, weight: o.weight, price_kg: o.price_kg, kilo_items: o.kilo_items,
     subtotal: o.subtotal, discount: o.discount, total: o.total,
     paid_total: o.paid_total, balance: o.balance, promise_date: o.promise_date,
     created_at: o.created_at, delivered_at: o.delivered_at,
-    history: history.map(h => ({ status: h.new_status, at: h.changed_at }))
+    history: history.map(h => ({ status: historyStatus(o, h.new_status), at: h.changed_at }))
   });
 });
 

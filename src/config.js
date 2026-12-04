@@ -34,6 +34,15 @@ const TRANSITIONS = {
 };
 const CANCELLABLE = ['depose', 'traitement', 'pret'];
 
+// Repassage seul (sans nettoyage) : une commande « repassage » ne contient que
+// des articles de la catégorie du catalogue IRONING_CATEGORY. Pendant le
+// traitement, elle passe par des étapes (stage) : détachage (vêtements tachés)
+// puis repassage. Le statut reste « traitement » : caisse, statistiques et
+// relances fonctionnent comme pour le nettoyage.
+const SERVICES = ['nettoyage', 'repassage'];
+const IRONING_CATEGORY = 'Repassage';
+const IRONING_STAGES = ['detachage', 'repassage'];
+
 /* ── Utility functions ── */
 const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: APP_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -107,6 +116,7 @@ function resetPermissions() {
 }
 
 module.exports = {
+  SERVICES, IRONING_CATEGORY, IRONING_STAGES,
   PORT, SESSION_SECRET, IS_PROD, APP_TZ,
   ROLES, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE,
   EXPENSE_CATEGORIES, EXPENSE_METHODS, DEPOSIT_DESTINATIONS,
