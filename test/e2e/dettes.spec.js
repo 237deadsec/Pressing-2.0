@@ -26,10 +26,11 @@ test('API : tout ou rien, numéros DA-, hors chiffre d’affaires, réglée olde
     { name: 'Cahier Un', phone: '677000001', amount: 3000, date: ago(20) },
     { name: '', amount: 1000 },
     { name: 'Cahier Futur', amount: 1000, date: '2999-01-01' },
+    { name: 'Cahier Février', amount: 1000, date: '2026-02-31' },
   ] } });
   expect(bad.status()).toBe(400);
   const be = await bad.json();
-  expect(be.errors.map((e) => e.line)).toEqual([2, 3]);
+  expect(be.errors.map((e) => e.line)).toEqual([2, 3, 4]);
   expect((await api(page, 'GET', '/api/debts?q=Cahier Un')).debts).toHaveLength(0);
 
   const r = await api(page, 'POST', '/api/debts', { lines: [

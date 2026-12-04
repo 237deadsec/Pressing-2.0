@@ -30,7 +30,8 @@ function cleanLine(l, today) {
   const note = String(l.note || '').trim().slice(0, 300);
   if (!client_id && !name) throw new LineError('nom du client manquant');
   if (!(amount > 0) || amount > MAX_AMOUNT) throw new LineError('montant invalide');
-  if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date))) throw new LineError('date invalide (AAAA-MM-JJ)');
+  // 2026-02-31 : Date.parse l'accepte (→ 3 mars) ; on exige une date qui existe vraiment.
+  if (!DATE_RE.test(date) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date) throw new LineError('date invalide (AAAA-MM-JJ)');
   if (date > today) throw new LineError('date dans le futur');
   if (date < '2000-01-01') throw new LineError('date trop ancienne');
   return { client_id, name, phone, amount, date, note };
