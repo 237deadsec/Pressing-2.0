@@ -178,6 +178,12 @@ let PAGES = [{
     label: "Factures",
     perm: "orders.view"
 }, {
+    id: "finances",
+    icon: "vault",
+    group: "Finances",
+    label: "Finances",
+    perm: "finances.view"
+}, {
     id: "creances",
     icon: "wallet",
     group: "Finances",
@@ -272,6 +278,7 @@ const ICONS = {
     "refresh": '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
     "ban": '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
     "receipt": '<path d="M5 2v20l2.5-1.5L10 22l2-1.5 2 1.5 2.5-1.5L19 22V2l-2.5 1.5L14 2l-2 1.5L10 2 7.5 3.5z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+    "vault": '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M12 17v-1.5M15.5 12H17M7 12h1.5M7 20v1M17 20v1"/>',
     "cash": '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8V6a5 5 0 0 1 10 0v2M12 12v4"/>',
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
     "alert": '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
@@ -351,7 +358,7 @@ function nav(e) {
     const pg = $("p-" + e), h2 = pg && pg.querySelector(".card h2");
     if (h2 && meta && h2.textContent.trim().startsWith(meta.label)) h2.classList.add("dup-title");
     $$("#tabbar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === e));
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash(), "pickup" === e && loadPickup()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash(), "finances" === e && initFinances(), "pickup" === e && loadPickup()
 }
 
 // Bordure sous la barre du haut dès qu'on fait défiler.
@@ -1523,7 +1530,8 @@ const PERM_LABELS = {
   'creances.view': 'Voir créances', 'settings.manage': 'Gérer paramètres',
   'users.manage': 'Gérer utilisateurs', 'activity.view': 'Voir journal', 'backup.create': 'Sauvegardes',
   'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense',
-  'cash.close': 'Clôturer la journée', 'cash.view': 'Voir et clôturer les journées passées'
+  'cash.close': 'Clôturer la journée', 'cash.view': 'Voir et clôturer les journées passées',
+  'finances.view': 'Voir les finances (caisse, versements)', 'deposits.manage': 'Enregistrer / annuler un versement'
 };
 
 let PERMS_DATA = null;
@@ -1941,7 +1949,7 @@ async function loadActivityLog() {
         h += `<tr><td colspan="6" style="text-align:center;opacity:.75">Aucune activité</td></tr>`;
     }
     const ACT = { login: "Connexion", create_order: "Nouvelle commande", edit_order: "Commande modifiée", status_change: "Changement d'étape",
-        payment: "Encaissement", create_client: "Nouveau client", update_client: "Client modifié", create_expense: "Dépense", delete_expense: "Dépense annulée",
+        payment: "Encaissement", create_client: "Nouveau client", update_client: "Client modifié", create_expense: "Dépense", delete_expense: "Dépense annulée", create_deposit: "Versement", delete_deposit: "Versement annulé", cash_close: "Clôture du jour",
         create_catalog: "Article ajouté", update_catalog: "Article modifié", delete_catalog: "Article supprimé", create_subscription: "Abonnement créé",
         update_subscription: "Abonnement modifié", use_subscription: "Abonnement utilisé", create_user: "Utilisateur créé", update_user: "Utilisateur modifié",
         update_permissions: "Droits modifiés", update_settings: "Paramètres modifiés", portal_link_create: "Lien client créé",
@@ -2311,6 +2319,96 @@ async function loadCashHistory() {
         });
         $("cash-history").innerHTML = h + "</tbody></table>";
     } catch (e) { toast(e.message, "err") }
+}
+
+
+/* ══════ SECTION 14f2 : FINANCES (caisse, clôtures, versements, créances) ══ */
+
+let FIN = null;
+
+function initFinances() {
+    if (!$("fin-to").value) {
+        const d = new Date(); d.setDate(d.getDate() - 29);
+        $("fin-from").value = localDay(d); $("fin-to").value = localDay();
+    }
+    $("fin-deposit-card").hidden = !hasPerm("deposits.manage");
+    $("fin-creances-card").hidden = !hasPerm("creances.view");
+    loadFinances();
+}
+
+async function loadFinances() {
+    try {
+        const d = FIN = await api(`/api/finances?from=${encodeURIComponent($("fin-from").value)}&to=${encodeURIComponent($("fin-to").value)}`);
+        const c = d.cash, p = d.period;
+        const sel = $("fin-dest");
+        if (!sel.options.length) sel.innerHTML = d.destinations.map(x => `<option>${esc(x)}</option>`).join("");
+        let h = `<div class="rp-kpis">
+            ${cashStat(fmt(c.in_till), "Espèces en caisse", "Clôturé non versé + depuis la dernière clôture", "hero", "fin-in-till")}
+            ${cashStat(fmt(c.closed_available), "Clôturé, pas encore versé", d.last_closed ? "Dernière clôture : " + frDay(d.last_closed) : "Aucune clôture", "", "fin-available")}
+            ${cashStat(fmt(c.open_expected), "Depuis la dernière clôture", `${fmt(c.open_cash_in)} reçus − ${fmt(c.open_expenses_cash)} de dépenses`)}
+            ${cashStat(fmt(c.open_momo), "Mobile Money non clôturé", "Pas dans le tiroir")}
+            <div class="stat-card" id="fin-creances-kpi" hidden><div class="lbl">Créances clients</div><div class="val" id="fin-creances-total">…</div><div class="sub" id="fin-creances-sub"></div></div>
+          </div>
+          <h3 class="mt-16">Sur la période du ${frDay(d.from)} au ${frDay(d.to)}</h3>
+          <div class="rp-minor"><span>Clôtures <b>${p.closings_n}</b></span><span>Espèces reçues <b>${fmt(p.cash_in)}</b></span>
+            <span>Mobile Money <b>${fmt(p.momo)}</b></span><span>Dépenses en espèces <b>${fmt(p.expenses_cash)}</b></span>
+            <span>Écarts <b style="color:${p.diff ? "var(--danger)" : "inherit"}">${p.diff > 0 ? "+" : ""}${fmt(p.diff)}</b></span>
+            <span>Versé <b>${fmt(p.deposits)}</b> (${p.deposits_n})</span></div>`;
+        $("fin-content").innerHTML = h;
+
+        const canManage = hasPerm("deposits.manage");
+        let v = `<table><thead><tr><th>Date</th><th>Destination</th><th>Référence</th><th>Remarque</th><th>Par</th><th class="text-right">Montant</th>${canManage ? "<th></th>" : ""}</tr></thead><tbody>`;
+        if (!d.deposits.length) v += `<tr><td colspan="7" class="text-center" style="padding:16px;color:var(--txt2)">Aucun versement sur la période</td></tr>`;
+        d.deposits.forEach(x => {
+            v += `<tr><td style="white-space:nowrap">${frDay(x.day)}</td><td>${esc(x.destination)}</td><td>${esc(x.reference || "")}</td><td>${esc(x.note || "")}</td><td>${esc(x.created_by)}</td><td class="text-right">${fmt(x.amount)}</td>${canManage ? `<td><button class="btn-o btn-sm btn-danger-ghost" onclick="deleteDeposit(${+x.id})">Annuler</button></td>` : ""}</tr>`;
+        });
+        $("fin-deposits").innerHTML = v + "</tbody></table>";
+
+        let k = `<table><thead><tr><th>Jour</th><th>Par</th><th class="text-right">Espèces reçues</th><th class="text-right">Dépenses</th><th class="text-right">Attendu</th><th class="text-right">Compté</th><th class="text-right">Écart</th><th class="text-right">Mobile Money</th></tr></thead><tbody>`;
+        if (!d.closings.length) k += `<tr><td colspan="8" class="text-center" style="padding:16px;color:var(--txt2)">Aucune clôture sur la période</td></tr>`;
+        const canCash = pageAllowed("cash") && hasPerm("cash.view");
+        d.closings.forEach(x => {
+            const day = canCash ? `<a href="#" onclick="openClosing('${esc(x.day)}');return false">${frDay(x.day)}</a>` : frDay(x.day);
+            k += `<tr><td style="white-space:nowrap">${day}</td><td>${esc(x.created_by)}</td><td class="text-right">${fmt(x.cash_in)}</td><td class="text-right">${fmt(x.expenses_cash)}</td><td class="text-right">${fmt(x.expected_cash)}</td><td class="text-right">${fmt(x.counted_cash)}</td><td class="text-right" style="color:${x.diff === 0 ? "inherit" : "var(--danger)"}" title="${esc(x.note || "")}">${x.diff > 0 ? "+" : ""}${fmt(x.diff)}</td><td class="text-right">${fmt(x.momo)}</td></tr>`;
+        });
+        $("fin-closings").innerHTML = k + "</tbody></table>";
+        if (hasPerm("creances.view")) loadFinanceCreances();
+    } catch (e) { toast(e.message, "err") }
+}
+
+async function loadFinanceCreances() {
+    try {
+        const r = await api("/api/creances");
+        $("fin-creances-kpi").hidden = false;
+        $("fin-creances-total").textContent = fmt(r.total_due);
+        $("fin-creances-sub").textContent = r.count + " client" + (r.count > 1 ? "s" : "") + " doi" + (r.count > 1 ? "vent" : "t") + " de l'argent";
+        const top = r.clients.slice(0, 10);
+        let h = `<table><thead><tr><th>Client</th><th>Téléphone</th><th class="text-right">Commandes</th><th class="text-right">Dû</th></tr></thead><tbody>`;
+        if (!top.length) h += `<tr><td colspan="4" class="text-center" style="padding:16px;color:var(--txt2)">Aucune créance</td></tr>`;
+        top.forEach(c => { h += `<tr><td>${esc(c.name)}</td><td>${esc(c.phone || "-")}</td><td class="text-right">${+c.unpaid_orders || 0}</td><td class="text-right" style="color:var(--warn);font-weight:600">${fmt(c.due)}</td></tr>`; });
+        $("fin-creances").innerHTML = h + "</tbody></table>" + (r.clients.length > top.length ? `<p class="card-sub mt-8">Les ${top.length} plus grosses sur ${r.clients.length}.</p>` : "");
+    } catch (e) { $("fin-creances").textContent = e.message }
+}
+
+function openClosing(day) { nav("cash"); $("cash-day").value = day; loadCash(); }
+
+async function saveDeposit() {
+    const body = { amount: +$("fin-amount").value, destination: $("fin-dest").value, reference: $("fin-ref").value.trim(), note: $("fin-note").value.trim() };
+    if (!(body.amount > 0)) return toast("Indiquez un montant", "err");
+    if (FIN && body.amount > FIN.cash.closed_available) return toast(FIN.cash.closed_available > 0 ? `Seulement ${fmt(FIN.cash.closed_available)} d'argent clôturé à verser. Clôturez d'abord la journée.` : "Aucun argent clôturé à verser. Clôturez d'abord la journée.", "err");
+    if (!confirm(`Enregistrer un versement de ${fmt(body.amount)} (${body.destination}) ? Cet argent sort de la caisse.`)) return;
+    try {
+        await api("/api/finances/deposits", "POST", body);
+        $("fin-amount").value = ""; $("fin-ref").value = ""; $("fin-note").value = "";
+        toast("Versement enregistré", "ok");
+        loadFinances();
+    } catch (e) { toast(e.message, "err") }
+}
+
+async function deleteDeposit(id) {
+    if (!confirm("Annuler ce versement ? L'argent est remis dans le solde de la caisse. L'annulation reste dans le journal.")) return;
+    try { await api("/api/finances/deposits/" + id, "DELETE"); toast("Versement annulé", "ok"); loadFinances(); }
+    catch (e) { toast(e.message, "err") }
 }
 
 
