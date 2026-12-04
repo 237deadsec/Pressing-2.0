@@ -822,11 +822,12 @@ async function showOrder(t) {
         <button class="btn-o btn-sm" onclick="nav('orders')">← Retour</button>
         <h2>${esc(a.code)} <span class="badge badge-${a.status}">${statusLabel(a.status)}</span></h2>
       </div>
-      ${a.status === "annule" ? "" : `<ol class="od-steps">${["depose","traitement","pret","livre"].map((k, i, arr) => { const cur = arr.indexOf(a.status); return `<li class="${i < cur ? "done" : i === cur ? "cur" : ""}"><i></i><span>${statusLabel(k)}</span></li>`; }).join("")}</ol>`}
+      ${a.kind === "dette" ? `<p class="od-debt">📒 Dette antérieure reprise du cahier : elle se règle à la caisse mais ne compte pas dans le chiffre d'affaires.</p>` : a.status === "annule" ? "" : `<ol class="od-steps">${["depose","traitement","pret","livre"].map((k, i, arr) => { const cur = arr.indexOf(a.status); return `<li class="${i < cur ? "done" : i === cur ? "cur" : ""}"><i></i><span>${statusLabel(k)}</span></li>`; }).join("")}</ol>`}
       <div class="od-facts">
         <div><span>Client</span><b>${esc(a.client_name)}</b>${a.phone ? `<small>${esc(a.phone)}</small>` : ""}</div>
-        <div><span>Déposée le</span><b>${new Date(a.created_at).toLocaleDateString("fr-FR")}</b><small>${new Date(a.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</small></div>
-        <div><span>Retrait prévu</span><b>${a.promise_date ? frDay(a.promise_date) : "—"}</b></div>
+        ${a.kind === "dette" ? `<div><span>Dette du</span><b>${frDay(a.day)}</b><small>saisie le ${new Date(a.created_at).toLocaleDateString("fr-FR")} par ${esc(a.created_by)}</small></div>
+        <div><span>Note</span><b>${esc(a.debt_note || "—")}</b></div>` : `<div><span>Déposée le</span><b>${new Date(a.created_at).toLocaleDateString("fr-FR")}</b><small>${new Date(a.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</small></div>
+        <div><span>Retrait prévu</span><b>${a.promise_date ? frDay(a.promise_date) : "—"}</b></div>`}
         <div><span>Paiement</span><b>${esc(a.payment_mode)}</b></div>
       </div>`;
         "article" === a.type && n.length ? (s += '<table><thead><tr><th>Article</th><th>Qté</th><th class="text-right">Prix</th></tr></thead><tbody>', n.forEach(t => {
@@ -842,7 +843,7 @@ async function showOrder(t) {
                 livre: "📦 Livrer"
             } [t] || t;
             s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
-        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), "annule" !== a.status && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
+        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
     }
@@ -1153,12 +1154,15 @@ async function showClientDetail(id) {
             (c.notes ? '<div class="cl-notes">' + esc(c.notes) + '</div>' : '') + '</div>' +
             '<div class="cl-actions">' +
             (hasPerm('clients.edit') ? '<button class="btn btn-sm" onclick="editClientModal(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Modifier</button>' : '') +
+            (c.due > 0 && hasPerm('payments.create') ? '<button class="btn btn-ok btn-sm" onclick="quickPayment(' + c.id + ',\'client\')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button>' : '') +
+            (hasPerm('debts.create') ? '<button class="btn-o btn-sm" onclick="showDebtEntry(' + c.id + ')">📒 Dette antérieure</button>' : '') +
             '<button class="btn-o btn-sm" onclick="showRecapDialog(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Récapitulatif</button></div>' +
             '</div></div>' +
             '<div class="rp-kpis cl-kpis">' +
             '<div class="stat-card"><div class="lbl">Commandes</div><div class="val">' + c.total_orders + '</div></div>' +
             '<div class="stat-card"><div class="lbl">Chiffre d\'affaires</div><div class="val">' + fmt(c.ca) + '</div></div>' +
-            '<div class="stat-card ' + (c.due > 0 ? 'neg' : 'pos') + '"><div class="lbl">Reste à payer</div><div class="val">' + (c.due > 0 ? fmt(c.due) : 'Rien') + '</div></div>' +
+            '<div class="stat-card ' + (c.due > 0 ? 'neg' : 'pos') + '"><div class="lbl">Reste à payer</div><div class="val">' + (c.due > 0 ? fmt(c.due) : 'Rien') + '</div>' +
+            (c.prior_due > 0 ? '<div class="sub">dont dettes antérieures ' + fmt(c.prior_due) + '</div>' : '') + '</div>' +
             '</div>';
 
         var infoHtml = (c.phone ? '<div class="cl-portal">' + portalLinkButtons(c.id) + '</div>' : '');
@@ -1172,7 +1176,7 @@ async function showClientDetail(id) {
                 return '<tr style="cursor:pointer" onclick="showOrder(' + o.id + ')">' +
                     '<td><b>' + esc(o.code) + '</b></td>' +
                     '<td>' + frDay(o.day) + '</td>' +
-                    '<td>' + (o.type === 'kilo' ? 'Au kilo' : 'Par article') + '</td>' +
+                    '<td>' + (o.kind === 'dette' ? '📒 Dette antérieure' + (o.debt_note ? '<div class="muted" style="font-size:.78rem">' + esc(o.debt_note) + '</div>' : '') : o.type === 'kilo' ? 'Au kilo' : 'Par article') + '</td>' +
                     '<td><span class="badge ' + statusClass + '">' + stLabel + '</span></td>' +
                     '<td class="text-right">' + fmt(o.total) + '</td>' +
                     '<td class="text-right">' + fmt(o.paid) + '</td>' +
@@ -1236,51 +1240,243 @@ async function saveClient(id) {
 async function loadCreances() {
     try {
         var data = await api("/api/creances");
-        $("creances-summary").textContent = data.count + " client" + (data.count > 1 ? "s" : "") + " · Total dû : " + fmt(data.total_due) + " F";
-        $("creances-body").innerHTML = data.clients.map(function(c, i) {
+        $("debt-entry-btn").style.display = hasPerm("debts.create") ? "" : "none";
+        $("creances-summary").textContent = data.count + " client" + (data.count > 1 ? "s" : "") + " · Total dû : " + fmt(data.total_due) + " F" +
+            (data.prior_due ? " (dont dettes antérieures : " + fmt(data.prior_due) + " F)" : "");
+        $("creances-body").innerHTML = data.clients.map(function(c) {
             return '<tr>' +
-                '<td><a href="#" onclick="nav(\'clients\');setTimeout(function(){showClientDetail(' + c.id + ')},300);return false">' + esc(c.name) + '</a></td>' +
+                '<td><a href="#" onclick="openClientFile(' + c.id + ');return false">' + esc(c.name) + '</a></td>' +
                 '<td>' + esc(c.phone || '-') + '</td>' +
                 '<td class="text-right">' + c.unpaid_orders + '</td>' +
                 '<td class="text-right">' + fmt(c.total) + '</td>' +
                 '<td class="text-right">' + fmt(c.paid) + '</td>' +
-                '<td class="text-right" style="color:var(--warn);font-weight:600">' + fmt(c.due) + '</td>' +
-                '<td><button class="btn btn-sm" onclick="quickPayment(' + c.id + ',' + c.due + ',\'' + esc(c.name).replace(/'/g, "\\'") + '\')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button></td>' +
+                '<td class="text-right" style="color:var(--warn);font-weight:600">' + fmt(c.due) +
+                (c.prior_due ? '<div class="muted" style="font-weight:400;font-size:.78rem">dont cahier ' + fmt(c.prior_due) + '</div>' : '') + '</td>' +
+                (hasPerm('payments.create') ? '<td><button class="btn btn-sm" onclick="quickPayment(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button></td>' : '<td></td>') +
                 '</tr>';
-        }).join("");
+        }).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune créance</td></tr>';
     } catch(t) {
         toast(t.message, "err");
     }
 }
 
-function quickPayment(clientId, due, name) {
-    showModal("Encaissement rapide — " + name, '<p style="margin-bottom:12px">Montant dû : <strong style="color:var(--warn)">' + fmt(due) + ' F</strong></p>' +
-        '<label>Montant à encaisser<input id="qp-amount" type="number" value="' + due + '" min="1" max="' + due + '"></label>' +
-        '<label>Mode de paiement<select id="qp-method"><option>Espèces</option><option>Mobile Money</option></select></label>' +
-        '<button class="btn" style="width:100%;margin-top:12px" onclick="submitQuickPayment(' + clientId + ')">Valider le paiement</button>');
+function openClientFile(id) {
+    nav('clients');
+    setTimeout(function() { showClientDetail(id); }, 300);
 }
 
-async function submitQuickPayment(clientId) {
+/* Encaissement d'un client : le montant est réparti par le serveur sur ses
+   impayés, du plus ancien au plus récent (dettes du cahier comprises). */
+async function quickPayment(clientId, after) {
     try {
-        var amount = parseInt($("qp-amount").value);
-        var method = $("qp-method").value;
-        if (!amount || amount <= 0) return toast("Montant invalide", "err");
-        // Get unpaid orders for this client
-        var data = await api("/api/clients/" + clientId);
-        var unpaid = data.orders.filter(function(o) { return o.status !== 'annule' && o.total > (o.paid || 0); });
-        if (!unpaid.length) return toast("Aucune commande impayée", "err");
-        // Pay oldest orders first
-        var remaining = amount;
-        for (var i = 0; i < unpaid.length && remaining > 0; i++) {
-            var owed = unpaid[i].total - (unpaid[i].paid || 0);
-            var pay = Math.min(remaining, owed);
-            await api("/api/payments", { method: "POST", body: JSON.stringify({ order_id: unpaid[i].id, amount: pay, method: method }) });
-            remaining -= pay;
+        var c = await api("/api/clients/" + clientId);
+        if (!(c.due > 0)) return toast("Ce client ne doit rien", "ok");
+        QP_AFTER = after || null;
+        showModal('<h3>Encaisser — ' + esc(c.name) + '</h3>' +
+            '<p style="margin-bottom:12px">Reste à payer : <strong style="color:var(--warn)">' + fmt(c.due) + ' F</strong>' +
+            (c.prior_due ? '<br><small class="muted">dont dettes antérieures (cahier) : ' + fmt(c.prior_due) + ' F</small>' : '') + '</p>' +
+            '<div class="form-group"><label>Montant reçu</label><input id="qp-amount" type="number" inputmode="numeric" value="' + c.due + '" min="1" max="' + c.due + '"></div>' +
+            '<div class="form-group"><label>Mode</label><select id="qp-method"><option>Espèces</option><option>Mobile Money</option></select></div>' +
+            '<p class="muted" style="font-size:.82rem">Le montant solde d\'abord les dettes et commandes les plus anciennes.</p>' +
+            '<div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>' +
+            '<button class="btn btn-ok" id="qp-submit" onclick="submitQuickPayment(' + clientId + ')">Valider le paiement</button></div>');
+    } catch (t) {
+        toast(t.message, "err");
+    }
+}
+let QP_AFTER = null;
+
+async function submitQuickPayment(clientId) {
+    var amount = parseInt($("qp-amount").value);
+    if (!amount || amount <= 0) return toast("Montant invalide", "err");
+    var btn = $("qp-submit");
+    if (btn) btn.disabled = true;
+    try {
+        var r = await api("/api/clients/" + clientId + "/pay", { method: "POST", body: JSON.stringify({ amount: amount, method: $("qp-method").value }) });
+        closeModal();
+        toast("Paiement de " + fmt(r.amount) + " F enregistré (" + r.applied.length + " ligne" + (r.applied.length > 1 ? "s" : "") + " soldée" + (r.applied.length > 1 ? "s" : "") + " ou réduite" + (r.applied.length > 1 ? "s" : "") + ")", "ok");
+        if (QP_AFTER === "client") showClientDetail(clientId); else loadCreances();
+    } catch(t) {
+        if (btn) btn.disabled = false;
+        toast(t.message, "err");
+    }
+}
+
+/* ══════ Dettes antérieures (cahiers papier) ══════════════════════
+   Saisie rapide : une ligne par dette notée dans le cahier. Entrée passe au
+   champ suivant et ajoute une ligne à la fin ; on peut aussi coller un bloc
+   copié d'Excel ou d'un bloc-notes (Nom ; Téléphone ; Montant ; Date ; Note). */
+let DEBT_CLIENTS = [], DEBT_FIXED = null;
+
+function debtToday() { return new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10); }
+
+function debtRowHtml(l) {
+    l = l || {};
+    var fixed = !!DEBT_FIXED;
+    return '<tr class="debt-row">' +
+        '<td class="debt-n"></td>' +
+        '<td><input class="d-name" list="debt-clients" placeholder="Nom du client" value="' + esc(l.name || '') + '"' + (fixed ? ' disabled' : '') + ' oninput="debtFillPhone(this)"></td>' +
+        '<td><input class="d-phone" inputmode="tel" placeholder="6xx xx xx xx" value="' + esc(l.phone || '') + '"' + (fixed ? ' disabled' : '') + '></td>' +
+        '<td><input class="d-amount" type="number" inputmode="numeric" min="1" placeholder="Montant" value="' + esc(l.amount || '') + '" oninput="debtTotal()"></td>' +
+        '<td><input class="d-date" type="date" max="' + debtToday() + '" value="' + esc(l.date || '') + '"></td>' +
+        '<td><input class="d-note" placeholder="Note (facultatif)" value="' + esc(l.note || '') + '"></td>' +
+        '<td>' + (fixed ? '' : '<button class="btn-o btn-sm" title="Retirer la ligne" onclick="debtRemove(this)">✕</button>') + '</td>' +
+        '</tr>';
+}
+
+async function showDebtEntry(clientId) {
+    DEBT_FIXED = null;
+    try {
+        if (clientId) {
+            var c = await api("/api/clients/" + clientId);
+            DEBT_FIXED = { id: c.id, name: c.name, phone: c.phone || '' };
+        } else if (hasPerm('clients.view')) {
+            DEBT_CLIENTS = await api("/api/clients");
+        }
+    } catch (t) { return toast(t.message, "err"); }
+    var f = DEBT_FIXED;
+    showModal('<div class="debt-entry"><h3>📒 Dettes antérieures' + (f ? ' — ' + esc(f.name) : ' — saisie du cahier') + '</h3>' +
+        '<p class="muted" style="font-size:.85rem;margin-bottom:10px">Montants dus <b>avant</b> l\'application. Ils s\'ajoutent au reste à payer du client, se règlent à la caisse, mais ne comptent pas dans le chiffre d\'affaires.' +
+        (f ? '' : ' Entrée = champ suivant. Un client déjà connu est reconnu par son nom et son téléphone.') + '</p>' +
+        '<datalist id="debt-clients">' + (f ? '' : DEBT_CLIENTS.map(function(c) { return '<option value="' + esc(c.name) + '">' + esc(c.phone || '') + '</option>'; }).join('')) + '</datalist>' +
+        '<div class="form-group"><label>Date par défaut (si la ligne n\'en a pas)</label><input id="debt-default-date" type="date" max="' + debtToday() + '" value="' + debtToday() + '" style="max-width:200px"></div>' +
+        '<div style="overflow-x:auto"><table class="debt-table"><thead><tr><th>#</th><th>Client</th><th>Téléphone</th><th>Montant (F)</th><th>Date</th><th>Note</th><th></th></tr></thead>' +
+        '<tbody id="debt-rows">' + debtRowHtml(f ? { name: f.name, phone: f.phone } : null) + '</tbody></table></div>' +
+        (f ? '' : '<div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn-o btn-sm" onclick="debtAddRow(true)">+ Ajouter une ligne</button>' +
+        '<button class="btn-o btn-sm" onclick="debtTogglePaste()">📋 Coller depuis Excel / texte</button></div>' +
+        '<div id="debt-paste" hidden style="margin-top:8px"><textarea id="debt-paste-text" rows="5" style="width:100%" placeholder="Une dette par ligne : Nom ; Téléphone ; Montant ; Date (JJ/MM/AAAA) ; Note\nEx. : Mballa Paul ; 677 12 34 56 ; 4500 ; 12/10/2026 ; 2 costumes"></textarea>' +
+        '<button class="btn btn-sm" style="margin-top:6px" onclick="debtImportPaste()">Ajouter ces lignes</button></div>') +
+        '<div id="debt-errors" class="debt-errors"></div>' +
+        '<div class="actions" style="align-items:center"><span id="debt-total" class="muted" style="margin-right:auto"></span><button class="btn-o" onclick="closeModal()">Annuler</button>' +
+        '<button class="btn btn-ok" id="debt-save" onclick="saveDebts()">Enregistrer</button></div></div>');
+    debtNumber();
+    var tb = $("debt-rows");
+    tb.addEventListener("keydown", debtKey);
+    var first = tb.querySelector(f ? ".d-amount" : ".d-name");
+    first && first.focus();
+}
+
+function debtFillPhone(inp) {
+    var tr = inp.closest("tr"), ph = tr.querySelector(".d-phone");
+    var m = DEBT_CLIENTS.filter(function(c) { return c.name.toLowerCase() === inp.value.trim().toLowerCase(); });
+    if (m.length === 1 && !ph.value) ph.value = m[0].phone || "";
+}
+
+function debtNumber() {
+    document.querySelectorAll("#debt-rows .debt-row").forEach(function(tr, i) { tr.querySelector(".debt-n").textContent = i + 1; });
+    debtTotal();
+}
+
+function debtTotal() {
+    var n = 0, t = 0;
+    document.querySelectorAll("#debt-rows .d-amount").forEach(function(i) { var v = parseInt(i.value); if (v > 0) { n++; t += v; } });
+    var el = $("debt-total");
+    if (el) el.textContent = n ? n + " dette" + (n > 1 ? "s" : "") + " · " + fmt(t) + " F" : "";
+}
+
+function debtAddRow(focus, l) {
+    $("debt-rows").insertAdjacentHTML("beforeend", debtRowHtml(l));
+    debtNumber();
+    if (focus) { var rows = document.querySelectorAll("#debt-rows .debt-row"); rows[rows.length - 1].querySelector(".d-name").focus(); }
+}
+
+function debtRemove(btn) {
+    btn.closest("tr").remove();
+    if (!document.querySelector("#debt-rows .debt-row")) debtAddRow(true);
+    debtNumber();
+}
+
+function debtKey(e) {
+    if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
+    e.preventDefault();
+    var inputs = Array.from(document.querySelectorAll("#debt-rows input:not([disabled])"));
+    var i = inputs.indexOf(e.target);
+    if (i < inputs.length - 1) return inputs[i + 1].focus();
+    if (DEBT_FIXED) return saveDebts();
+    debtAddRow(true);
+}
+
+function debtTogglePaste() { var p = $("debt-paste"); p.hidden = !p.hidden; if (!p.hidden) $("debt-paste-text").focus(); }
+
+/* JJ/MM/AAAA, JJ-MM-AA, AAAA-MM-JJ → AAAA-MM-JJ ; sinon chaîne vide. */
+function debtParseDate(s) {
+    s = String(s || "").trim();
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
+    m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/);
+    if (m) return (m[3].length === 2 ? "20" + m[3] : m[3]) + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
+    return "";
+}
+
+function debtImportPaste() {
+    var lines = $("debt-paste-text").value.split(/\r?\n/).map(function(l) { return l.trim(); }).filter(Boolean);
+    var added = 0;
+    // Retire les lignes vides laissées à l'ouverture.
+    document.querySelectorAll("#debt-rows .debt-row").forEach(function(tr) {
+        if (!tr.querySelector(".d-name").value && !tr.querySelector(".d-amount").value) tr.remove();
+    });
+    lines.forEach(function(l) {
+        var p = l.split(/\t|;/).map(function(x) { return x.trim(); });
+        if (p.length < 2) return;
+        // « Nom ; Montant » sans téléphone : le 2e champ est le montant.
+        if (p.length === 2 || (p.length >= 3 && !/\d{6,}/.test(p[1].replace(/\D/g, "")) && /^\d[\d\s.]*$/.test(p[1]))) p.splice(1, 0, "");
+        debtAddRow(false, { name: p[0], phone: p[1], amount: String(p[2] || "").replace(/[^\d]/g, ""), date: debtParseDate(p[3]), note: p.slice(4).join(" ; ") });
+        added++;
+    });
+    if (!document.querySelector("#debt-rows .debt-row")) debtAddRow(false);
+    debtNumber();
+    $("debt-paste-text").value = "";
+    $("debt-paste").hidden = true;
+    toast(added + " ligne" + (added > 1 ? "s" : "") + " ajoutée" + (added > 1 ? "s" : "") + " : vérifiez puis enregistrez", "ok");
+}
+
+async function saveDebts() {
+    var def = $("debt-default-date").value;
+    var rows = Array.from(document.querySelectorAll("#debt-rows .debt-row"));
+    rows.forEach(function(tr) { tr.classList.remove("debt-bad"); });
+    var lines = [], map = [];
+    rows.forEach(function(tr, i) {
+        var g = function(c) { return tr.querySelector(c).value.trim(); };
+        if (!DEBT_FIXED && !g(".d-name") && !g(".d-amount")) return; // ligne vide ignorée
+        lines.push({ client_id: DEBT_FIXED ? DEBT_FIXED.id : undefined, name: g(".d-name"), phone: g(".d-phone"),
+            amount: g(".d-amount"), date: g(".d-date") || def, note: g(".d-note") });
+        map.push(i);
+    });
+    if (!lines.length) return toast("Aucune dette à enregistrer", "err");
+    var btn = $("debt-save");
+    btn.disabled = true;
+    try {
+        var r = await fetch("/api/debts", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ lines: lines }) });
+        var body = await r.json().catch(function() { return {}; });
+        if (!r.ok) {
+            btn.disabled = false;
+            if (body.errors) {
+                $("debt-errors").innerHTML = body.errors.map(function(e) {
+                    var tr = rows[map[e.line - 1]];
+                    tr && tr.classList.add("debt-bad");
+                    return '<div>Ligne ' + (map[e.line - 1] + 1) + ' : ' + esc(e.error) + '</div>';
+                }).join("");
+            }
+            return toast(body.error || "Erreur", "err");
         }
         closeModal();
-        toast("Paiement enregistré", "ok");
-        loadCreances();
-    } catch(t) {
+        toast(r.status === 200 ? body.count + " dette" + (body.count > 1 ? "s" : "") + " enregistrée" + (body.count > 1 ? "s" : "") + " · " + fmt(body.total) + " F" : "Enregistré", "ok");
+        if (DEBT_FIXED) showClientDetail(DEBT_FIXED.id); else loadCreances();
+    } catch (t) {
+        btn.disabled = false;
+        toast(t.message, "err");
+    }
+}
+
+async function cancelDebt(id) {
+    var reason = prompt("Motif de l'annulation de cette dette (ex. : erreur de saisie) :");
+    if (reason === null) return;
+    if (!reason.trim()) return toast("Motif obligatoire", "err");
+    try {
+        await api("/api/debts/" + id, { method: "DELETE", body: JSON.stringify({ reason: reason }) });
+        toast("Dette annulée", "ok");
+        showOrder(id);
+    } catch (t) {
         toast(t.message, "err");
     }
 }
@@ -1523,7 +1719,8 @@ const PERM_LABELS = {
   'creances.view': 'Voir créances', 'settings.manage': 'Gérer paramètres',
   'users.manage': 'Gérer utilisateurs', 'activity.view': 'Voir journal', 'backup.create': 'Sauvegardes',
   'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense',
-  'cash.close': 'Clôturer la journée', 'cash.view': 'Voir et clôturer les journées passées'
+  'cash.close': 'Clôturer la journée', 'cash.view': 'Voir et clôturer les journées passées',
+  'debts.create': 'Saisir / annuler les dettes antérieures (cahiers)'
 };
 
 let PERMS_DATA = null;
@@ -1567,7 +1764,7 @@ function renderPermissionsTable() {
     const mod = k.split('.')[0];
     if (mod !== lastMod) {
       lastMod = mod;
-      h += '<tr><td colspan="' + (roles.length + 2) + '" style="font-weight:700;padding-top:16px;color:var(--ink)">' + esc(({stats:'Tableau de bord',orders:'Commandes',payments:'Encaissements',clients:'Clients',creances:'Créances',catalog:'Catalogue',subscriptions:'Abonnements',reports:'Rapports',settings:'Paramètres',users:'Utilisateurs',activity:'Journal',expenses:'Dépenses',cash:'Caisse',invoices:'Factures'})[mod] || mod.charAt(0).toUpperCase() + mod.slice(1)) + '</td></tr>';
+      h += '<tr><td colspan="' + (roles.length + 2) + '" style="font-weight:700;padding-top:16px;color:var(--ink)">' + esc(({stats:'Tableau de bord',orders:'Commandes',payments:'Encaissements',clients:'Clients',creances:'Créances',catalog:'Catalogue',subscriptions:'Abonnements',reports:'Rapports',settings:'Paramètres',users:'Utilisateurs',activity:'Journal',expenses:'Dépenses',cash:'Caisse',invoices:'Factures',debts:'Dettes antérieures'})[mod] || mod.charAt(0).toUpperCase() + mod.slice(1)) + '</td></tr>';
     }
     h += '<tr><td style="padding-left:1.5rem">' + esc(PERM_LABELS[k] || k) + '</td>';
     roles.forEach(r => {
@@ -1778,7 +1975,7 @@ async function loadReports() {
         const hasExp = t.expenses != null, net = (t.encaissements || 0) - (t.expenses || 0);
         let a = `<div class="rp-kpis">
           ${st(fmt(t.ca), "Chiffre d'affaires", `${t.n} commande${t.n > 1 ? "s" : ""} · panier moyen ${fmt(t.avg)}`, "hero")}
-          ${st(fmt(t.encaissements), "Encaissé", "argent réellement reçu")}
+          ${st(fmt(t.encaissements), "Encaissé", t.debts_collected ? `dont ${fmt(t.debts_collected)} de dettes antérieures` : "argent réellement reçu")}
           ${hasExp ? st(fmt(t.expenses), "Dépenses", "sorties de caisse") : ""}
           ${hasExp ? st(fmt(net), "Encaissé − dépenses", net >= 0 ? "solde positif" : "solde négatif", net >= 0 ? "pos" : "neg") : ""}
         </div>

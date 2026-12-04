@@ -75,12 +75,12 @@ async function dayActivity(day, db) {
       COALESCE(SUM(total) FILTER (WHERE status = 'annule'), 0)::int cancelled_v,
       COUNT(*) FILTER (WHERE type = 'kilo' AND status <> 'annule')::int kilo_n,
       COALESCE(SUM(weight) FILTER (WHERE type = 'kilo' AND status <> 'annule'), 0)::float kg
-    FROM orders WHERE day = $1`, [day]);
-  const [delivered] = await run(`SELECT COUNT(*)::int n FROM orders WHERE delivered_at IS NOT NULL
+    FROM orders WHERE day = $1 AND kind <> 'dette'`, [day]);
+  const [delivered] = await run(`SELECT COUNT(*)::int n FROM orders WHERE delivered_at IS NOT NULL AND kind <> 'dette'
       AND ${LOCAL_DAY('delivered_at')} = $1`, [day]);
   const [credit] = await run(`SELECT COUNT(*)::int n, COALESCE(SUM(o.total - COALESCE(p.t, 0)), 0)::int v
     FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id = o.id
-    WHERE o.day = $1 AND o.status <> 'annule' AND o.total > COALESCE(p.t, 0)`, [day]);
+    WHERE o.day = $1 AND o.status <> 'annule' AND o.kind <> 'dette' AND o.total > COALESCE(p.t, 0)`, [day]);
   const byCategory = await run(`SELECT category, COALESCE(SUM(amount), 0)::int total FROM expenses
     WHERE deleted_at IS NULL AND day = $1 GROUP BY category ORDER BY total DESC`, [day]);
   const ready = await run(`SELECT COUNT(*)::int n FROM orders WHERE status = 'pret'`);

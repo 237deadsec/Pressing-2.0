@@ -33,6 +33,7 @@ const invoicesRouter      = require('./src/routes/invoices');
 const portalRouter        = require('./src/routes/portal');
 const { router: portalPagesRouter } = require('./src/routes/portal-pages');
 const cashRouter          = require('./src/routes/cash');
+const debtsRouter         = require('./src/routes/debts');
 
 /* ══════════════════════════════════════════════════════════════════
    EXPRESS APP
@@ -91,6 +92,7 @@ app.use('/api/orders', ordersRouter);               // /, /:id, /:id/status
 app.use('/api/orders', paymentsRouter);             // /:id/pay, /:id/payments
 app.use('/api/subscriptions', subscriptionsRouter); // /, /:id, /:id/use
 app.use('/api/creances', creancesRouter);           // /
+app.use('/api/debts', debtsRouter);                 // dettes antérieures (cahiers)
 app.use('/api/permissions', permissionsRouter);     // / (GET, PUT)
 app.use('/api/activity-log', activityLogRouter);    // /
 app.use('/api/backup', backupRouter);               // /
