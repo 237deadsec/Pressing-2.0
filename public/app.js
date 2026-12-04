@@ -2127,7 +2127,7 @@ const PI_FIELDS = { "pi-name": "shop_name", "pi-phone": "shop_phone", "pi-addr":
 
 function loadPrintPage() {
     Object.entries(PI_FIELDS).forEach(([id, k]) => { $(id).value = S[k] || ""; });
-    $("s-invoice-fmt").value = S.invoice_format || "A4";
+    $("s-invoice-fmt").value = S.invoice_format || "A6";
     showLogoPreview();
     const L = PRINT.layoutOf(S);
     PL_VALUES.forEach(k => { const el = $("pl-" + k); if (el) el.value = L[k]; });
