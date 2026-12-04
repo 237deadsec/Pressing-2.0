@@ -68,6 +68,17 @@ async function totalAtTime(items, at, discount) {
   }, 0);
   return Math.max(0, sub - discount);
 }
+/* Même chose au kilo : le caissier applique toujours le tarif kilo en vigueur,
+   dont l'ancienne valeur est gardée avec sa date de changement (settings.js). */
+async function kiloTotalAtTime(u, weight, priceKg, at, discount) {
+  let p = priceKg;
+  if (u.role === 'caissier') {
+    const changed = Date.parse(await getS('kilo_price_changed_at') || '');
+    const prev = Math.round(+(await getS('kilo_price_prev')));
+    if (Number.isFinite(changed) && changed > at.getTime() && prev > 0) p = prev;
+  }
+  return Math.max(0, Math.round(weight * p) - discount);
+}
 
 /* Repassage seul : la commande ne mélange pas les deux services (étapes et
    bons différents). Un article de repassage à 0 F n'a pas encore de tarif. */
@@ -149,7 +160,7 @@ async function createOrder(u, b, off = {}) {
   const announced = Math.round(+off.expected_total);
   if (at && Number.isFinite(announced) && announced !== total) {
     const exp = Math.max(0, announced);
-    const then = items ? await totalAtTime(items, at, discount) : null;
+    const then = items ? await totalAtTime(items, at, discount) : await kiloTotalAtTime(u, weight, price_kg, at, discount);
     if (then === exp) {
       warnings.push(`Total recalculé ${total} F au lieu de ${exp} F (prix modifiés pendant la coupure)` +
         (exp > total ? ' : trop perçu à rendre au client' : ' : reste dû ajouté au solde du client'));

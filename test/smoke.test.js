@@ -838,6 +838,22 @@ describe('audit de sécurité 2026-12-01', () => {
       assert.equal(o.paid, item.price, 'ce que la caisse a réellement reçu');
     } finally { ok(await gerant('PUT', `/api/catalog/${item.id}`, item)); }
   });
+  test('G7 garde : au kilo, un changement du tarif kilo pendant la coupure reste accepté', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const kp = (await caissier('GET', '/api/bootstrap')).data.settings.kilo_price;
+    const at = new Date(Date.now() - 3600e3).toISOString();
+    const set = (k) => gerant('PUT', '/api/settings', { shop_name: 'Light Pressing', kilo_price: k, default_delay: 2, max_discount_percent: 100 });
+    ok(await set(kp + 100));
+    try {
+      const r = await caissier('POST', '/api/offline/sync', { ops: [{ id: 'op-g7aa-0001-aaaa-bbbb', kind: 'order', at, expected_total: 2 * kp,
+        body: { client: 'Kilo Hors Ligne', phone: '699000124', type: 'kilo', weight: 2, payment: 'Espèces' } }] });
+      assert.equal(r.data.results[0].ok, true, JSON.stringify(r.data));
+      assert.match(r.data.results[0].warnings.join(' '), /reste dû/);
+      const o = (await sql(name, 'SELECT COALESCE(SUM(amount),0)::int paid FROM payments WHERE order_id=$1', [r.data.results[0].order_id])).rows[0];
+      assert.equal(o.paid, 2 * kp, 'ce que la caisse a réellement reçu au kilo');
+    } finally { ok(await set(kp)); }
+  });
   test('S7 hors ligne : une saisie datée d\'une journée clôturée est signalée et va dans la clôture suivante', async () => {
     const gerant = await login(srv.base, 'gerant', '0000');
     const caissier = await login(srv.base, 'caissier', '1234');
