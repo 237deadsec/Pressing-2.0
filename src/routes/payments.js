@@ -11,7 +11,7 @@ const router = Router();
  * off = { uuid, at }. Retourne { order, actual, duplicate }.
  */
 async function addPayment(user, orderId, rawAmount, method, off = {}) {
-  const { OpError, offlineTime, UUID_RE } = require('./orders');
+  const { OpError, offlineTime, warnClosedDay, UUID_RE } = require('./orders');
   if (!PAYMENT_METHODS.includes(method)) throw new OpError('Mode de règlement invalide');
   const amount = Math.round(+rawAmount);
   if (!(amount > 0)) throw new OpError('Montant invalide');
@@ -20,7 +20,9 @@ async function addPayment(user, orderId, rawAmount, method, off = {}) {
     const ex = await q1('SELECT order_id, amount FROM payments WHERE client_uuid=$1', [uuid]);
     if (ex) return { order: await orderWithPayments(ex.order_id), actual: ex.amount, duplicate: true };
   }
+  const warnings = [];
   const at = off.at ? offlineTime(off.at) : null;
+  await warnClosedDay(at, warnings);
   // Verrou sur la commande : deux encaissements simultanés ne peuvent pas
   // dépasser le solde.
   const db = await pool.connect();
@@ -49,7 +51,7 @@ async function addPayment(user, orderId, rawAmount, method, off = {}) {
     throw e;
   } finally { db.release(); }
   logActivity(user, 'payment', 'order', o.id, `${o.code} — ${actual} FCFA (${method})${at ? ' (saisie hors ligne)' : ''}`);
-  return { order: await orderWithPayments(o.id), actual, duplicate: false };
+  return { order: await orderWithPayments(o.id), actual, duplicate: false, warnings };
 }
 
 /* POST /:id/pay — partial payment */

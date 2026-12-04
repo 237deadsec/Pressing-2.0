@@ -448,9 +448,9 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
       b = b.slice(0, b.indexOf('<div class="cards">'));
       const [, hh] = pageSize(fmt, orient);
       if (hh <= 120) {
-        // 210 × 105 : client + totaux à gauche, articles + montant en lettres à droite.
+        // 210 × 105 : client + totaux à gauche, articles, montant en lettres et paiements à droite.
         b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div></div>` +
-          `<div>${itemsTable(o, true)}${words ? `<div class="words small mt">${words}</div>` : ''}</div></div>`;
+          `<div>${itemsTable(o, true)}${words ? `<div class="words small mt">${words}</div>` : ''}${pays}</div></div>`;
       } else {
         b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div>` +
           (words || pays ? `<div class="words small mt">${words}${pays}</div>` : '') +

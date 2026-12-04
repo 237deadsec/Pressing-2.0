@@ -127,15 +127,18 @@ test('synchronisation : un renvoi ne crée pas de doublon, l\'heure de saisie es
 test('synchronisation : prix changés pendant la coupure, solde déjà réglé ailleurs', async ({ page }) => {
   await loginAs(page, 'gerant');
   const cat = (await api(page, 'GET', '/api/bootstrap')).catalog[0];
-  const at = new Date().toISOString();
-  // La caisse a encaissé 100 F de moins que le prix du serveur.
-  const op = { id: 'op-test-0003-aaaa-bbbb', kind: 'order', at, expected_total: cat.price - 100,
+  const at = new Date(Date.now() - 60e3).toISOString();
+  // Le prix a augmenté de 100 F pendant la coupure : la caisse a encaissé l'ancien prix.
+  const full = (await api(page, 'GET', '/api/catalog')).find((c) => c.id === cat.id);
+  await api(page, 'PUT', `/api/catalog/${cat.id}`, { ...full, price: full.price + 100 });
+  const op = { id: 'op-test-0003-aaaa-bbbb', kind: 'order', at, expected_total: full.price,
     body: { client: 'Client Prix', type: 'article', payment: 'Espèces', items: [{ id: cat.id, qty: 1 }] } };
   const r = await api(page, 'POST', '/api/offline/sync', { ops: [op] });
+  await api(page, 'PUT', `/api/catalog/${cat.id}`, full);
   expect(r.results[0].ok).toBe(true);
   expect(r.results[0].warnings.join(' ')).toContain('reste dû');
   const o = await api(page, 'GET', `/api/orders/${r.results[0].order_id}`);
-  expect(o.paid_total).toBe(cat.price - 100);
+  expect(o.paid_total).toBe(full.price);
   expect(o.balance).toBe(100);
 
   // Deux postes hors ligne ont encaissé le même solde : le second est signalé, pas enregistré.

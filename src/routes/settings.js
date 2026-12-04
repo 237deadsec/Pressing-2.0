@@ -1,7 +1,7 @@
 const { Router } = require('../router');
 const router = Router();
 const { fail } = require('../config');
-const { setS, logActivity, publicSettings } = require('../helpers');
+const { getS, setS, logActivity, publicSettings } = require('../helpers');
 const { auth } = require('../middleware');
 const { normalizeLayout, FORMATS, ORIENTATIONS } = require('../printLayout');
 
@@ -19,6 +19,13 @@ router.put('/', auth('settings.manage'), async (req, res) => {
   await setS('shop_address', String(b.shop_address || '').trim().slice(0, 160));
   await setS('shop_phone', String(b.shop_phone || '').trim().slice(0, 80));
   await setS('shop_niu', String(b.shop_niu || '').trim().slice(0, 40));
+  // Ancien tarif kilo gardé avec sa date de fin : une commande au kilo saisie hors
+  // ligne avant le changement est vérifiée avec le tarif de ce moment-là.
+  const oldKp = Math.round(+(await getS('kilo_price')));
+  if (oldKp > 0 && oldKp !== kp) {
+    await setS('kilo_price_prev', oldKp);
+    await setS('kilo_price_changed_at', new Date().toISOString());
+  }
   await setS('kilo_price', kp);
   await setS('default_delay', dd);
   await setS('max_discount_percent', mdp);
