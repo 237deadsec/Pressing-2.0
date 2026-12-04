@@ -43,7 +43,30 @@ let U = null,
         // clients et abonnements : sans ça la requête partait en GET et rien n'était enregistré.
         if (typeof e === "string") e = data === undefined ? { method: e } : { method: e, body: JSON.stringify(data) };
         // Mode hors ligne (public/offline.js) : cache de lecture et file d'attente des saisies.
-        return window.LPOFF ? LPOFF.call(t, e, rawApi) : rawApi(t, e);
+        if (!window.LPOFF) return rawApi(t, e);
+        if (String(e.method || "GET").toUpperCase() !== "GET") {
+            const r = await LPOFF.call(t, e, rawApi);
+            // Après une saisie, les écrans suivants attendent le serveur (pas d'ancienne copie).
+            LIVE.clear(), SWR_PAUSE = Date.now() + 15e3;
+            return r;
+        }
+        return SWR_URL.test(t) ? swrGet(t, e) : LPOFF.call(t, e, rawApi);
+    },
+    // Onglets affichés tout de suite avec la dernière copie connue, puis mis à
+    // jour dès que le serveur répond (sur une connexion lente, chaque onglet
+    // attendait le serveur ~0,5 s ou plus avant de s'afficher).
+    SWR_URL = /^\/api\/(stats|late-orders|orders\?|clients$|creances$|reminders$|invoices\?|expenses\?|cash(\?|\/history$|$))/,
+    LIVE = new Map(),
+    swrGet = async (url, opts) => {
+        const hit = LIVE.get(url);
+        if (hit && Date.now() - hit.at < 5e3) return structuredClone(hit.data);
+        const page = currentPage;
+        let old = null;
+        if (REFRESH[page] && Date.now() > SWR_PAUSE && LPOFF.peek) old = await LPOFF.peek(url).catch(() => null);
+        const net = LPOFF.call(url, opts, rawApi).then(d => (LIVE.set(url, { at: Date.now(), data: structuredClone(d) }), d));
+        if (!old) return net;
+        net.then(d => { if (currentPage === page && JSON.stringify(d) !== JSON.stringify(old)) refreshPage(page) }).catch(() => {});
+        return old;
     },
     rawApi = async (t, e = {}) => {
         t = await fetch(t, {
@@ -58,7 +81,16 @@ let U = null,
         throw Object.assign(new Error(e.error || "Erreur"), { status: t.status })
     };
 
-let SEARCH_RESULTS = [], USERS_LIST = [];
+let SEARCH_RESULTS = [], USERS_LIST = [], SWR_PAUSE = 0, CLIENT_DETAIL_SEQ = 0;
+
+// Réaffiche l'écran courant quand des données plus récentes sont arrivées
+// (elles sont alors servies par LIVE, sans nouvel appel au serveur).
+// Seuls ces écrans utilisent la copie locale (ailleurs, on attend le serveur).
+const REFRESH = { dashboard: () => loadDashboard(true), orders: () => loadOrders(), clients: () => $("client-detail-card").style.display === "none" && loadClients(),
+    creances: () => loadCreances(), pickup: () => loadPickup(), invoices: () => loadInvoices(), expenses: () => loadExpenses(), cash: () => loadCash() };
+function refreshPage(p) {
+    if (REFRESH[p] && !document.querySelector(".modal-overlay.open")) REFRESH[p]();
+}
 
 
 /* ══════ SECTION 2 : AUTHENTIFICATION ══════════════════════════════ */
@@ -1094,9 +1126,12 @@ async function submitEditOrder(orderId) {
 var CLIENTS_LIST = [];
 
 async function loadClients() {
+    const seq = CLIENT_DETAIL_SEQ;
     try {
         CLIENTS_LIST = await api("/api/clients");
         renderClientsTable();
+        // Une fiche ouverte pendant le chargement de la liste reste affichée.
+        if (seq !== CLIENT_DETAIL_SEQ) return;
         $("clients-list-card").style.display = "";
         $("client-detail-card").style.display = "none";
         // Show add-client button for superviseur/gerant only
@@ -1165,6 +1200,7 @@ function backToClientsList() {
 }
 
 async function showClientDetail(id) {
+    CLIENT_DETAIL_SEQ++;
     try {
         var c = await api("/api/clients/" + id);
         $("clients-list-card").style.display = "none";

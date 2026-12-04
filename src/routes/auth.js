@@ -48,13 +48,15 @@ router.get('/bootstrap', auth(), async (req, res) => {
   // Relances automatiques des commandes prêtes (au plus toutes les 6 h) : pas
   // de tâche planifiée sur l'hébergement, on profite de l'ouverture de l'appli.
   // Lancées avant la réponse : sur Vercel, rien ne tourne après elle.
-  await require('./reminders').maybeRunAutoReminders();
+  // Tout est lancé en même temps : l'ouverture de l'appli n'attend plus ces
+  // lectures l'une après l'autre.
+  const [, settings, catalog] = await Promise.all([
+    require('./reminders').maybeRunAutoReminders(),
+    publicSettings(),
+    qAll('SELECT id,name,price,price_express,icon,category FROM catalog WHERE active=true ORDER BY category,name'),
+  ]);
   const perms = getPermissions()[req.user.role] || {};
-  res.json({
-    user: pub(req.user), settings: await publicSettings(),
-    catalog: await qAll('SELECT id,name,price,price_express,icon,category FROM catalog WHERE active=true ORDER BY category,name'),
-    permissions: perms
-  });
+  res.json({ user: pub(req.user), settings, catalog, permissions: perms });
 });
 
 /* ── POST /api/password ──────────────────────────────────────── */

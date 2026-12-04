@@ -20,8 +20,9 @@ const DEFAULTS = { reminder_auto: '1', reminder_after_days: '3', reminder_every_
 const clampInt = (v, lo, hi, d) => { const n = Math.floor(+v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
 async function reminderSettings() {
-  const out = {};
-  for (const k of Object.keys(DEFAULTS)) out[k] = (await getS(k)) ?? DEFAULTS[k];
+  const out = { ...DEFAULTS };
+  for (const r of await qAll('SELECT key, value FROM settings WHERE key = ANY($1)', [Object.keys(DEFAULTS)]))
+    if (r.value != null) out[r.key] = r.value;
   return {
     auto: out.reminder_auto === '1',
     after: clampInt(out.reminder_after_days, 1, 60, 3),
@@ -68,7 +69,11 @@ async function sendPushReminder(o, shop, by) {
 }
 
 /* Tournée automatique. Renvoie le nombre de relances envoyées. */
+// Dernière tournée connue de cette instance : tant qu'elle date de moins de 6 h,
+// l'ouverture de l'appli ne relit plus rien en base pour les relances.
+let recentUntil = 0;
 async function runAutoReminders({ force = false } = {}) {
+  if (!force && Date.now() < recentUntil) return { sent: 0, skipped: 'recent' };
   const cfg = await reminderSettings();
   if (!cfg.auto || cfg.max === 0 || !portal.pushEnabled()) return { sent: 0, skipped: 'off' };
   const db = await pool.connect();
@@ -78,8 +83,12 @@ async function runAutoReminders({ force = false } = {}) {
     if (!l.ok) return { sent: 0, skipped: 'busy' };
     try {
       const last = await getS('reminder_last_run');
-      if (!force && last && Date.now() - Date.parse(last) < 6 * 3600e3) return { sent: 0, skipped: 'recent' };
+      if (!force && last && Date.now() - Date.parse(last) < 6 * 3600e3) {
+        recentUntil = Date.parse(last) + 6 * 3600e3;
+        return { sent: 0, skipped: 'recent' };
+      }
       await setS('reminder_last_run', new Date().toISOString());
+      recentUntil = Date.now() + 6 * 3600e3;
       const shop = await getS('shop_name');
       const now = Date.now();
       let sent = 0;

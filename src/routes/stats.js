@@ -34,31 +34,39 @@ function listPeriods(from, to, group) {
 
 /* GET /api/stats — dashboard */
 router.get('/stats', auth('stats.view'), async (req, res) => {
+  // Requêtes indépendantes lancées ensemble (avant : 16 requêtes l'une après
+  // l'autre, dont une par jour pour le graphique des 7 derniers jours).
   const t = localDate();
-  const today = await q1("SELECT COALESCE(SUM(total),0)::int ca, COUNT(*)::int n FROM orders WHERE day=$1 AND status!='annule'", [t]);
-  const pending = (await q1("SELECT COUNT(*)::int n FROM orders WHERE status IN ('depose','traitement')")).n;
-  const ready = (await q1("SELECT COUNT(*)::int n FROM orders WHERE status='pret'")).n;
-  const late = (await q1("SELECT COUNT(*)::int n FROM orders WHERE status IN ('depose','traitement','pret') AND promise_date IS NOT NULL AND promise_date<$1", [t])).n;
-  const dueR = await q1(`SELECT COALESCE(SUM(o.total - COALESCE(p.t,0)),0)::int v, COUNT(*)::int n
-    FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
-    WHERE o.status!='annule' AND o.total > COALESCE(p.t,0)`);
-  const days = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate() - i);
-    const r = await q1("SELECT COALESCE(SUM(total),0)::int ca FROM orders WHERE day=$1 AND status!='annule'", [localDate(d)]);
-    days.push({ label: d.toLocaleDateString('fr-FR', { weekday: 'short', timeZone: APP_TZ }), day: localDate(d), ca: r.ca });
-  }
-  const byStatus = await qAll('SELECT status, COUNT(*)::int n FROM orders GROUP BY status');
-  // Tableau de bord : argent réellement reçu aujourd'hui (date du paiement, heure
-  // de Kribi), par mode, et les commandes prêtes qui attendent leur client.
+  const week = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); week.push(d); }
+  const weekDays = week.map((d) => localDate(d));
   const tz = APP_TZ.replace(/'/g, '');
-  const paidToday = await qAll(`SELECT p.method, COALESCE(SUM(p.amount),0)::int v, COUNT(*)::int n FROM payments p
-    JOIN orders o ON o.id=p.order_id
-    WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD')=$1 AND o.status!='annule'
-    GROUP BY p.method`, [t]);
-  const readyList = await qAll(`SELECT id, code, client_name, total, promise_date, day FROM orders
-    WHERE status='pret' ORDER BY day ASC, id ASC LIMIT 6`);
-  res.json({ today, pending, ready, late, due: dueR, days, byStatus, paidToday, readyList });
+  const [counts, dueR, caRows, byStatus, paidToday, readyList] = await Promise.all([
+    q1(`SELECT
+        COALESCE(SUM(total) FILTER (WHERE day=$1 AND status!='annule'),0)::int ca,
+        (COUNT(*) FILTER (WHERE day=$1 AND status!='annule'))::int n,
+        (COUNT(*) FILTER (WHERE status IN ('depose','traitement')))::int pending,
+        (COUNT(*) FILTER (WHERE status='pret'))::int ready,
+        (COUNT(*) FILTER (WHERE status IN ('depose','traitement','pret') AND promise_date IS NOT NULL AND promise_date<$1))::int late
+      FROM orders`, [t]),
+    q1(`SELECT COALESCE(SUM(o.total - COALESCE(p.t,0)),0)::int v, COUNT(*)::int n
+      FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) t FROM payments GROUP BY order_id) p ON p.order_id=o.id
+      WHERE o.status!='annule' AND o.total > COALESCE(p.t,0)`),
+    qAll(`SELECT day, COALESCE(SUM(total),0)::int ca FROM orders WHERE day = ANY($1) AND status!='annule' GROUP BY day`, [weekDays]),
+    qAll('SELECT status, COUNT(*)::int n FROM orders GROUP BY status'),
+    // Tableau de bord : argent réellement reçu aujourd'hui (date du paiement, heure
+    // de Kribi), par mode, et les commandes prêtes qui attendent leur client.
+    qAll(`SELECT p.method, COALESCE(SUM(p.amount),0)::int v, COUNT(*)::int n FROM payments p
+      JOIN orders o ON o.id=p.order_id
+      WHERE to_char(p.created_at::timestamptz AT TIME ZONE '${tz}', 'YYYY-MM-DD')=$1 AND o.status!='annule'
+      GROUP BY p.method`, [t]),
+    qAll(`SELECT id, code, client_name, total, promise_date, day FROM orders
+      WHERE status='pret' ORDER BY day ASC, id ASC LIMIT 6`),
+  ]);
+  const caByDay = Object.fromEntries(caRows.map((r) => [r.day, r.ca]));
+  const days = week.map((d, i) => ({ label: d.toLocaleDateString('fr-FR', { weekday: 'short', timeZone: APP_TZ }), day: weekDays[i], ca: caByDay[weekDays[i]] || 0 }));
+  res.json({ today: { ca: counts.ca, n: counts.n }, pending: counts.pending, ready: counts.ready, late: counts.late,
+    due: dueR, days, byStatus, paidToday, readyList });
 });
 
 /* GET /api/late-orders */
