@@ -28,6 +28,9 @@ async function sql(text, params) {
   try { return await c.query(text, params); } finally { await c.end(); }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Sortie de chaque instance, montrée si elle ne répond plus (« fetch failed »
+// intermittent en CI : on veut savoir si l'instance s'est arrêtée et pourquoi).
+const OUTPUT = new Map();
 
 function startVercelInstance() {
   const port = nextPort++;
@@ -40,6 +43,7 @@ function startVercelInstance() {
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
+  OUTPUT.set(`http://127.0.0.1:${port}`, () => `${out}${child.exitCode !== null ? `\n[arrêtée, code ${child.exitCode}, signal ${child.signalCode}]` : ''}`);
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('instance non démarrée :\n' + out)), 20000);
     child.stdout.on('data', () => { if (out.includes('instance prête')) { clearTimeout(t); resolve(); } });
@@ -54,11 +58,17 @@ function startVercelInstance() {
 function client(base, ip = '203.0.113.10') {
   let cookie = '';
   return async (method, url, body) => {
-    const res = await fetch(base + url, {
-      method,
-      headers: { 'content-type': 'application/json', 'x-vercel-forwarded-for': ip, ...(cookie ? { cookie } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    let res;
+    try {
+      res = await fetch(base + url, {
+        method,
+        headers: { 'content-type': 'application/json', 'x-vercel-forwarded-for': ip, ...(cookie ? { cookie } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (e) {
+      const log = OUTPUT.get(base);
+      throw new Error(`${method} ${base}${url} : ${e.message} (${e.cause ? e.cause.code || e.cause.message : '?'})\n--- sortie de l'instance ---\n${log ? log() : '(inconnue)'}`);
+    }
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
     const text = await res.text();

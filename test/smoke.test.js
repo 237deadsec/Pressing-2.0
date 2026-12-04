@@ -812,6 +812,62 @@ describe('audit de sécurité 2026-12-01', () => {
     assert.equal((await gerant('GET', '/api/orders?page=abc')).status, 200, '/api/orders?page=abc');
     assert.equal((await gerant('POST', '/api/export/constructor', { doc: {} })).status, 404);
   });
+  // Relecture de sécurité du 2026-12-04 (rejeu hors ligne).
+  const syncOrder = (who, id, item, at, expected, payment = 'Espèces') => who('POST', '/api/offline/sync', { ops: [{ id, kind: 'order', at, expected_total: expected,
+    body: { client: 'Hors Ligne ' + id.slice(3, 7), phone: '699000123', type: 'article', payment, items: [{ id: item.id, qty: 1 }] } }] });
+  test('S6 hors ligne : un montant inventé ne devient pas une dette du client', async () => {
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const item = (await caissier('GET', '/api/bootstrap')).data.catalog.find((c) => c.price > 0);
+    const r = await syncOrder(caissier, 'op-s6aa-0001-aaaa-bbbb', item, new Date(Date.now() - 3600e3).toISOString(), 0);
+    ok(r);
+    assert.equal(r.data.results[0].ok, true);
+    assert.match(r.data.results[0].warnings.join(' '), /vérifiez la caisse/);
+    const o = (await sql(name, 'SELECT o.total, COALESCE(SUM(p.amount),0)::int paid FROM orders o LEFT JOIN payments p ON p.order_id=o.id WHERE o.id=$1 GROUP BY o.id', [r.data.results[0].order_id])).rows[0];
+    assert.equal(o.paid, o.total, 'encaissement déclaré à 0 F : le reste dû a été mis sur le client');
+  });
+  test('G6 garde : un vrai changement de prix pendant la coupure reste accepté', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    const item = (await gerant('GET', '/api/catalog')).data.find((c) => c.price > 0 && c.category !== 'Repassage');
+    const at = new Date(Date.now() - 3600e3).toISOString();
+    ok(await gerant('PUT', `/api/catalog/${item.id}`, { ...item, price: item.price + 200 }));
+    try {
+      const r = await syncOrder(gerant, 'op-g6aa-0001-aaaa-bbbb', item, at, item.price);
+      assert.equal(r.data.results[0].ok, true);
+      assert.match(r.data.results[0].warnings.join(' '), /reste dû/);
+      const o = (await sql(name, 'SELECT COALESCE(SUM(p.amount),0)::int paid FROM payments p WHERE p.order_id=$1', [r.data.results[0].order_id])).rows[0];
+      assert.equal(o.paid, item.price, 'ce que la caisse a réellement reçu');
+    } finally { ok(await gerant('PUT', `/api/catalog/${item.id}`, item)); }
+  });
+  test('G7 garde : au kilo, un changement du tarif kilo pendant la coupure reste accepté', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const kp = (await caissier('GET', '/api/bootstrap')).data.settings.kilo_price;
+    const at = new Date(Date.now() - 3600e3).toISOString();
+    const set = (k) => gerant('PUT', '/api/settings', { shop_name: 'Light Pressing', kilo_price: k, default_delay: 2, max_discount_percent: 100 });
+    ok(await set(kp + 100));
+    try {
+      const r = await caissier('POST', '/api/offline/sync', { ops: [{ id: 'op-g7aa-0001-aaaa-bbbb', kind: 'order', at, expected_total: 2 * kp,
+        body: { client: 'Kilo Hors Ligne', phone: '699000124', type: 'kilo', weight: 2, payment: 'Espèces' } }] });
+      assert.equal(r.data.results[0].ok, true, JSON.stringify(r.data));
+      assert.match(r.data.results[0].warnings.join(' '), /reste dû/);
+      const o = (await sql(name, 'SELECT COALESCE(SUM(amount),0)::int paid FROM payments WHERE order_id=$1', [r.data.results[0].order_id])).rows[0];
+      assert.equal(o.paid, 2 * kp, 'ce que la caisse a réellement reçu au kilo');
+    } finally { ok(await set(kp)); }
+  });
+  test('S7 hors ligne : une saisie datée d\'une journée clôturée est signalée et va dans la clôture suivante', async () => {
+    const gerant = await login(srv.base, 'gerant', '0000');
+    const caissier = await login(srv.base, 'caissier', '1234');
+    const item = (await gerant('GET', '/api/catalog')).data.find((c) => c.price > 0 && c.category !== 'Repassage');
+    const at = new Date(Date.now() - 2 * 86400e3);
+    const day = (await gerant('GET', '/api/cash')).data.day;
+    const closed = new Date(Date.parse(day + 'T12:00:00Z') - 86400e3).toISOString().slice(0, 10); // hier
+    ok(await gerant('POST', '/api/cash/close', { day: closed, counted_cash: (await gerant('GET', '/api/cash?day=' + closed)).data.summary.expected_cash }));
+    const r = await syncOrder(caissier, 'op-s7aa-0001-aaaa-bbbb', item, at.toISOString(), item.price);
+    assert.equal(r.data.results[0].ok, true);
+    assert.match(r.data.results[0].warnings.join(' '), /déjà clôturée/);
+    const s = (await gerant('GET', '/api/cash?day=' + day)).data.summary;
+    assert.ok(s.late.n >= 1 && s.late.cash >= item.price, 'encaissement antidaté compté en retard dans la clôture du jour');
+  });
   test('G5 garde : feuilles de style, liste paginée et export servis', async () => {
     const gerant = await login(srv.base, 'gerant', '0000');
     assert.equal((await raw('/css/app.css')).status, 200);
