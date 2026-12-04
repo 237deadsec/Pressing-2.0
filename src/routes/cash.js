@@ -193,3 +193,5 @@ router.post('/close', auth('cash.close'), async (req, res) => {
 module.exports = router;
 module.exports.isDayClosed = isDayClosed;
 module.exports.lastClosedDay = lastClosedDay;
+module.exports.pending = pending;
+module.exports.summarize = summarize;
