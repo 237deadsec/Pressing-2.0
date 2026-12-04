@@ -45,7 +45,7 @@ async function deliver(page, id) {
   for (const status of ['traitement', 'pret', 'livre']) await api(page, 'PUT', `/api/orders/${id}/status`, { status });
 }
 
-test('bon de dépôt : demi-A4 debout 105 × 148 par défaut, puis A5 à la demande', async ({ page }) => {
+test('bon de dépôt : demi-A4 debout 210 × 105 par défaut, puis A5 à la demande', async ({ page }) => {
   await loginAs(page, 'gerant');
   const o = await newOrder(page, 'Cliente Bon');
   await page.evaluate((id) => printOrder(id, 'depot'), o.id);
@@ -54,14 +54,14 @@ test('bon de dépôt : demi-A4 debout 105 × 148 par défaut, puis A5 à la dema
   await expect(sheet(page)).toContainText(o.code);
   await expect(sheet(page)).toContainText('BON DE DÉPÔT');
   await expect(sheet(page)).toContainText('Reste à payer');
-  await expect(page.locator('#pd-fmt option')).toHaveText(['Demi-A4 debout 105 × 148', 'A5 couché 210 × 148', 'A4 complet', 'Ticket 80 mm']);
+  await expect(page.locator('#pd-fmt option')).toHaveText(['Demi-A4 couché 210 × 105', 'A5 couché 210 × 148', 'A4 complet', 'Ticket 80 mm']);
   await expect(page.locator('#pd-fit')).toBeHidden();   // une commande courante tient sur une feuille
 
   await modal(page).getByRole('button', { name: /Imprimer/ }).click();
   await diag(page, 'apres-impression');
   let p = await printed(page);
-  // Papier de l'Epson (Obam, 04/12/2026) : A4 coupé, 105 mm de large × 148 mm de haut.
-  expect(p.css).toContain('size:105mm 148mm');
+  // Papier de l'Epson (Obam, 04/12/2026) : 210 mm de large × 105 mm de haut, couché.
+  expect(p.css).toContain('size:210mm 105mm');
   expect(p.text).toContain(o.code);
 
   await page.selectOption('#pd-fmt', 'A5');
@@ -108,14 +108,14 @@ test('le contenu tient dans la largeur du papier (noms longs)', async ({ page })
   }
 });
 
-test('facture : 105 × 148 par défaut, A4 portrait sans paysage, montant en lettres', async ({ page }) => {
+test('facture : 210 × 105 par défaut, A4 portrait sans paysage, montant en lettres', async ({ page }) => {
   await loginAs(page, 'gerant');
   await api(page, 'PUT', '/api/settings/print-layout', { invoice_format: 'A6', invoice_orientation: 'portrait' });
   const o = await newOrder(page, 'Client Facture');
   await deliver(page, o.id);
   await page.evaluate((id) => showOrder(id), o.id);
   await page.locator('#order-detail-content').getByRole('button', { name: /Facture/ }).click();
-  await expect(page.locator('#pd-fmt option').first()).toHaveText('Demi-A4 debout 105 × 148');
+  await expect(page.locator('#pd-fmt option').first()).toHaveText('Demi-A4 couché 210 × 105');
   await expect(sheet(page)).toContainText('FAC-');
   await page.selectOption('#pd-fmt', 'A4');
   await expect(preview(page)).toHaveAttribute('data-format', 'A4');
@@ -284,7 +284,7 @@ test('bon : le bouton WhatsApp envoie le lien personnel de l\'espace client', as
   expect(decodeURIComponent(href)).toContain(o.portal_url);
 });
 
-test('facture 105 × 148 : trop d\'articles, l\'aperçu passe seul en A4 complet', async ({ page }) => {
+test('facture 210 × 105 : trop d\'articles, l\'aperçu passe seul en A4 complet', async ({ page }) => {
   await loginAs(page, 'gerant');
   await api(page, 'PUT', '/api/settings/print-layout', { invoice_format: 'A6', invoice_orientation: 'portrait' });
   const big = await newOrder(page, 'Cliente Grande', 14);
