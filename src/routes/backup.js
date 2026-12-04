@@ -21,7 +21,8 @@ router.get('/', auth('backup.create'), async (req, res) => {
       price_history: await qAll('SELECT * FROM price_history ORDER BY id'),
       activity_log: await qAll('SELECT * FROM activity_log ORDER BY id'),
       expenses: await qAll('SELECT * FROM expenses ORDER BY id'),
-      cash_closings: await qAll('SELECT * FROM cash_closings ORDER BY id')
+      cash_closings: await qAll('SELECT * FROM cash_closings ORDER BY id'),
+      cash_deposits: await qAll('SELECT * FROM cash_deposits ORDER BY id')
     };
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="light-pressing-${localDate()}.json"`);

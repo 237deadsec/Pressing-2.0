@@ -15,7 +15,8 @@ const IRONING_SEED = [
 ];
 
 const APP_TABLES = ['users', 'catalog', 'clients', 'orders', 'payments', 'status_history', 'settings',
-  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'push_subscriptions', 'cash_closings', 'order_reminders'];
+  'subscriptions', 'activity_log', 'price_history', 'login_attempts', 'expenses', 'push_subscriptions', 'cash_closings', 'order_reminders',
+  'cash_deposits'];
 
 // ── Connection ──────────────────────────────────────────────────
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -260,6 +261,18 @@ async function initDBUnlocked() {
   await addColumn('payments', 'closing_day', 'TEXT');
   await addColumn('expenses', 'closing_day', 'TEXT');
   await createIndex('ix_payments_open', 'payments', 'closing_day');
+
+  // Versements : espèces sorties de la caisse (dépôt en banque, remise au
+  // gérant…). Ils sont pris sur l'argent déjà clôturé : solde en caisse =
+  // Σ espèces comptées aux clôtures − Σ versements + ce qui n'est pas encore
+  // clôturé. Un versement annulé reste en base (qui, quand).
+  if (await createTable('cash_deposits', `CREATE TABLE cash_deposits(
+    id SERIAL PRIMARY KEY, day TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    destination TEXT NOT NULL, reference TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    deleted_at TEXT, deleted_by TEXT
+  )`)) await q('CREATE INDEX ix_deposits_day ON cash_deposits(day)');
 
   // P4.8 — relances des commandes prêtes non retirées (WhatsApp ou notification).
   if (await createTable('order_reminders', `CREATE TABLE order_reminders(

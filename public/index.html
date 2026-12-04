@@ -306,6 +306,42 @@
       </div>
     </div>
 
+    <!-- FINANCES : caisse, clôtures, versements, créances -->
+    <div class="page" id="p-finances">
+      <div class="card">
+        <div class="card-head"><h2>Finances</h2>
+          <div class="search-bar" style="margin:0">
+            <input id="fin-from" type="date" aria-label="Du"> <span class="range-sep">→</span> <input id="fin-to" type="date" aria-label="Au">
+            <button class="btn btn-sm" onclick="loadFinances()">Afficher</button>
+          </div>
+        </div>
+        <div id="fin-content"></div>
+      </div>
+      <div class="card mt-16" id="fin-deposit-card" hidden>
+        <h2>Faire un versement</h2>
+        <p class="card-sub">Argent sorti de la caisse (dépôt en banque, remise au gérant…). On verse l'argent d'une journée clôturée : clôturez d'abord la journée.</p>
+        <div class="ex-form">
+          <div class="form-group"><label for="fin-amount">Montant (F)</label><input id="fin-amount" type="number" min="1" step="1" inputmode="numeric"></div>
+          <div class="form-group"><label for="fin-dest">Destination</label><select id="fin-dest"></select></div>
+          <div class="form-group"><label for="fin-ref">Référence (bordereau…)</label><input id="fin-ref" maxlength="100"></div>
+          <div class="form-group"><label for="fin-note">Remarque</label><input id="fin-note" maxlength="300"></div>
+          <button class="btn ex-save" onclick="saveDeposit()">Enregistrer le versement</button>
+        </div>
+      </div>
+      <div class="card mt-16">
+        <div class="card-head"><h2>Versements</h2></div>
+        <div id="fin-deposits" style="overflow-x:auto"></div>
+      </div>
+      <div class="card mt-16">
+        <div class="card-head"><h2>Clôtures</h2></div>
+        <div id="fin-closings" style="overflow-x:auto"></div>
+      </div>
+      <div class="card mt-16" id="fin-creances-card" hidden>
+        <div class="card-head"><h2>Créances</h2><button class="btn-o btn-sm" onclick="nav('creances')">Voir toutes les créances</button></div>
+        <div id="fin-creances" style="overflow-x:auto"></div>
+      </div>
+    </div>
+
     <!-- CLÔTURE DU JOUR (P4.0) -->
     <div class="page" id="p-cash">
       <div class="card">
