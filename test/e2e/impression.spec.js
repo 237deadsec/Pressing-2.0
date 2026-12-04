@@ -45,24 +45,30 @@ async function deliver(page, id) {
   for (const status of ['traitement', 'pret', 'livre']) await api(page, 'PUT', `/api/orders/${id}/status`, { status });
 }
 
-test('bon de dépôt : A5 portrait par défaut, puis A5 paysage à la demande', async ({ page }) => {
+test('bon de dépôt : demi-A4 debout 105 × 148 par défaut, puis A5 à la demande', async ({ page }) => {
   await loginAs(page, 'gerant');
   const o = await newOrder(page, 'Cliente Bon');
   await page.evaluate((id) => printOrder(id, 'depot'), o.id);
-  await expect(preview(page)).toHaveAttribute('data-format', 'A5');
+  await expect(preview(page)).toHaveAttribute('data-format', 'A6');
   await expect(preview(page)).toHaveAttribute('data-orientation', 'portrait');
   await expect(sheet(page)).toContainText(o.code);
   await expect(sheet(page)).toContainText('BON DE DÉPÔT');
   await expect(sheet(page)).toContainText('Reste à payer');
-  await expect(page.locator('#pd-fmt option')).toHaveText(['A5 (demi-A4)', 'A4 complet', 'Ticket 80 mm']);
+  await expect(page.locator('#pd-fmt option')).toHaveText(['Demi-A4 debout 105 × 148', 'A5 couché 210 × 148', 'A4 complet', 'Ticket 80 mm']);
+  await expect(page.locator('#pd-fit')).toBeHidden();   // une commande courante tient sur une feuille
 
   await modal(page).getByRole('button', { name: /Imprimer/ }).click();
   await diag(page, 'apres-impression');
   let p = await printed(page);
-  // A5 « portrait » = demi-A4 de l'Epson, engagé par le grand côté : 210 × 148 (01/12/2026).
-  expect(p.css).toContain('size:210mm 148mm');
+  // Papier de l'Epson (Obam, 04/12/2026) : A4 coupé, 105 mm de large × 148 mm de haut.
+  expect(p.css).toContain('size:105mm 148mm');
   expect(p.text).toContain(o.code);
 
+  await page.selectOption('#pd-fmt', 'A5');
+  await expect(preview(page)).toHaveAttribute('data-format', 'A5');
+  await modal(page).getByRole('button', { name: /Imprimer/ }).click();
+  p = await printed(page);
+  expect(p.css).toContain('size:210mm 148mm');
   await page.selectOption('#pd-orient', 'landscape');
   await expect(preview(page)).toHaveAttribute('data-orientation', 'landscape');
   await modal(page).getByRole('button', { name: /Imprimer/ }).click();
@@ -102,12 +108,16 @@ test('le contenu tient dans la largeur du papier (noms longs)', async ({ page })
   }
 });
 
-test('facture : A4 portrait, sans paysage, montant en lettres', async ({ page }) => {
+test('facture : 105 × 148 par défaut, A4 portrait sans paysage, montant en lettres', async ({ page }) => {
   await loginAs(page, 'gerant');
+  await api(page, 'PUT', '/api/settings/print-layout', { invoice_format: 'A6', invoice_orientation: 'portrait' });
   const o = await newOrder(page, 'Client Facture');
   await deliver(page, o.id);
   await page.evaluate((id) => showOrder(id), o.id);
   await page.locator('#order-detail-content').getByRole('button', { name: /Facture/ }).click();
+  await expect(page.locator('#pd-fmt option').first()).toHaveText('Demi-A4 debout 105 × 148');
+  await expect(sheet(page)).toContainText('FAC-');
+  await page.selectOption('#pd-fmt', 'A4');
   await expect(preview(page)).toHaveAttribute('data-format', 'A4');
   await expect(page.locator('#pd-orient')).toBeDisabled();
   await expect(sheet(page)).toContainText('FAC-');
@@ -162,7 +172,7 @@ test('récapitulatif client : totaux de la période, imprimé en A4', async ({ p
 
 test('mise en page : validation serveur (formats, LQ-590, ticket)', async ({ page }) => {
   await loginAs(page, 'gerant');
-  let r = await page.request.put('/api/settings/print-layout', { data: { bon_format: 'A6' } });
+  let r = await page.request.put('/api/settings/print-layout', { data: { bon_format: 'A3' } });
   expect(r.status()).toBe(400);
   r = await page.request.put('/api/settings/print-layout', { data: { invoice_format: 'A4', invoice_orientation: 'landscape' } });
   expect(r.status()).toBe(400);
@@ -198,7 +208,7 @@ test('mise en page : validation serveur (formats, LQ-590, ticket)', async ({ pag
   await cais.close();
   // Retour aux valeurs par défaut pour les autres tests.
   await api(page, 'PUT', '/api/settings/print-layout', {
-    bon_format: 'A5', margin_side_mm: 8, font_size_pt: 10, title_bon: 'BON DE DÉPÔT', invoice_footer: 'Merci de votre confiance !',
+    bon_format: 'A6', invoice_format: 'A6', margin_side_mm: 8, font_size_pt: 10, title_bon: 'BON DE DÉPÔT', invoice_footer: 'Merci de votre confiance !',
   });
 });
 
@@ -206,7 +216,7 @@ test('page Impression : identité, modèle Couleur et aperçu en direct', async 
   await loginAs(page, 'gerant');
   await nav(page, 'print');
   const scope = '#print-layout-card';
-  await expect(preview(page, scope)).toHaveAttribute('data-format', 'A4'); // aperçu facture
+  await expect(preview(page, scope)).toHaveAttribute('data-format', /^(A4|A6)$/); // aperçu facture
   await page.fill('#pi-phone', '696 52 86 10 / 672 38 08 03');
   await page.fill('#pi-rccm', 'RC/KRI/2026/B/123');
   await expect(sheet(page, scope)).toContainText('672 38 08 03');
@@ -225,7 +235,7 @@ test('page Impression : identité, modèle Couleur et aperçu en direct', async 
   await page.selectOption('#pl-preview-kind', 'bon');
   await page.fill('#pl-title_bon', 'TICKET DE DÉPÔT');
   await expect(sheet(page, scope)).toContainText('TICKET DE DÉPÔT');
-  await expect(preview(page, scope)).toHaveAttribute('data-format', 'A5');
+  await expect(preview(page, scope)).toHaveAttribute('data-format', 'A6');
   await page.selectOption('#pl-bon_format', 'T80');
   await expect(preview(page, scope)).toHaveAttribute('data-format', 'T80');
   await expect(page.locator('#pl-bon_orientation')).toBeDisabled();
@@ -238,7 +248,7 @@ test('page Impression : identité, modèle Couleur et aperçu en direct', async 
   expect(s.shop_phone).toBe('696 52 86 10 / 672 38 08 03');
   expect(s.shop_rccm).toBe('RC/KRI/2026/B/123');
   expect(s.print_layout).toMatchObject({ title_bon: 'TICKET DE DÉPÔT', bon_format: 'T80', style: 'couleur', accent_color: '#118844' });
-  await api(page, 'PUT', '/api/settings/print-layout', { title_bon: 'BON DE DÉPÔT', bon_format: 'A5', style: 'sobre', shop_rccm: '' });
+  await api(page, 'PUT', '/api/settings/print-layout', { title_bon: 'BON DE DÉPÔT', bon_format: 'A6', style: 'sobre', shop_rccm: '' });
 });
 
 test('les données saisies restent du texte sur le papier', async ({ page }) => {
@@ -272,4 +282,14 @@ test('bon : le bouton WhatsApp envoie le lien personnel de l\'espace client', as
   await page.evaluate((order) => showReceipt(order, 'depot'), o);
   const href = await modal(page).locator('a[href^="https://wa.me/"]').getAttribute('href');
   expect(decodeURIComponent(href)).toContain(o.portal_url);
+});
+
+test('facture 105 × 148 : trop d\'articles, l\'aperçu passe seul en A4 complet', async ({ page }) => {
+  await loginAs(page, 'gerant');
+  await api(page, 'PUT', '/api/settings/print-layout', { invoice_format: 'A6', invoice_orientation: 'portrait' });
+  const big = await newOrder(page, 'Cliente Grande', 14);
+  await deliver(page, big.id);
+  await page.evaluate((id) => printOrder(id, 'facture'), big.id);
+  await expect(preview(page)).toHaveAttribute('data-format', 'A4');
+  await expect(page.locator('#pd-fit')).toContainText('A4 complet');
 });

@@ -298,7 +298,7 @@ async function initDBUnlocked() {
   // désormais son propre format (A5). Fait une seule fois, au premier
   // démarrage de cette version (avant que print_layout n'existe).
   if (!(await q1("SELECT 1 FROM settings WHERE key='print_layout'"))) {
-    await q("UPDATE settings SET value='A4' WHERE key='invoice_format' AND value NOT IN ('A4','A5','T80')");
+    await q("UPDATE settings SET value='A4' WHERE key='invoice_format' AND value NOT IN ('A4','A6','A5','T80')");
     await q("INSERT INTO settings(key,value) VALUES('print_layout',$1) ON CONFLICT(key) DO NOTHING",
       [JSON.stringify(DEFAULT_LAYOUT)]);
   }
@@ -306,7 +306,7 @@ async function initDBUnlocked() {
   const DEFAULTS = { shop_name:'Light Pressing', shop_address:'Kribi, Dombe après La scierie MMG', shop_phone:'+237 6 89 42 37 71', shop_niu:'', shop_rccm:'', shop_email:'',
     kilo_price:'700', default_delay:'2', invoice_seq:'1', order_seq:'0',
     max_discount_percent:'100',
-    invoice_format:'A4', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };
+    invoice_format:'A6', invoice_logo:'', invoice_header:'', invoice_footer:'Merci de votre confiance !' };
   for (const [k, v] of Object.entries(DEFAULTS))
     await q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING', [k, v]);
 }
