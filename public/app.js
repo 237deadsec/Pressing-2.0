@@ -1302,8 +1302,8 @@ async function loadCreances() {
     try {
         var data = await api("/api/creances");
         $("debt-entry-btn").style.display = hasPerm("debts.create") ? "" : "none";
-        $("creances-summary").textContent = data.count + " client" + (data.count > 1 ? "s" : "") + " · Total dû : " + fmt(data.total_due) + " F" +
-            (data.prior_due ? " (dont dettes antérieures : " + fmt(data.prior_due) + " F)" : "");
+        $("creances-summary").textContent = data.count + " client" + (data.count > 1 ? "s" : "") + " · Total dû : " + fmt(data.total_due) +
+            (data.prior_due ? " (dont dettes antérieures : " + fmt(data.prior_due) + ")" : "");
         $("creances-body").innerHTML = data.clients.map(function(c) {
             return '<tr>' +
                 '<td><a href="#" onclick="openClientFile(' + c.id + ');return false">' + esc(c.name) + '</a></td>' +
@@ -1334,8 +1334,8 @@ async function quickPayment(clientId, after) {
         if (!(c.due > 0)) return toast("Ce client ne doit rien", "ok");
         QP_AFTER = after || null;
         showModal('<h3>Encaisser — ' + esc(c.name) + '</h3>' +
-            '<p style="margin-bottom:12px">Reste à payer : <strong style="color:var(--warn)">' + fmt(c.due) + ' F</strong>' +
-            (c.prior_due ? '<br><small class="muted">dont dettes antérieures (cahier) : ' + fmt(c.prior_due) + ' F</small>' : '') + '</p>' +
+            '<p style="margin-bottom:12px">Reste à payer : <strong style="color:var(--warn)">' + fmt(c.due) + '</strong>' +
+            (c.prior_due ? '<br><small class="muted">dont dettes antérieures (cahier) : ' + fmt(c.prior_due) + '</small>' : '') + '</p>' +
             '<div class="form-group"><label>Montant reçu</label><input id="qp-amount" type="number" inputmode="numeric" value="' + c.due + '" min="1" max="' + c.due + '"></div>' +
             '<div class="form-group"><label>Mode</label><select id="qp-method"><option>Espèces</option><option>Mobile Money</option></select></div>' +
             '<p class="muted" style="font-size:.82rem">Le montant solde d\'abord les dettes et commandes les plus anciennes.</p>' +
@@ -1355,7 +1355,7 @@ async function submitQuickPayment(clientId) {
     try {
         var r = await api("/api/clients/" + clientId + "/pay", { method: "POST", body: JSON.stringify({ amount: amount, method: $("qp-method").value }) });
         closeModal();
-        toast("Paiement de " + fmt(r.amount) + " F enregistré (" + r.applied.length + " ligne" + (r.applied.length > 1 ? "s" : "") + " soldée" + (r.applied.length > 1 ? "s" : "") + " ou réduite" + (r.applied.length > 1 ? "s" : "") + ")", "ok");
+        toast("Paiement de " + fmt(r.amount) + " enregistré (" + r.applied.length + " ligne" + (r.applied.length > 1 ? "s" : "") + " soldée" + (r.applied.length > 1 ? "s" : "") + " ou réduite" + (r.applied.length > 1 ? "s" : "") + ")", "ok");
         if (QP_AFTER === "client") showClientDetail(clientId); else loadCreances();
     } catch(t) {
         if (btn) btn.disabled = false;
@@ -1432,7 +1432,7 @@ function debtTotal() {
     var n = 0, t = 0;
     document.querySelectorAll("#debt-rows .d-amount").forEach(function(i) { var v = parseInt(i.value); if (v > 0) { n++; t += v; } });
     var el = $("debt-total");
-    if (el) el.textContent = n ? n + " dette" + (n > 1 ? "s" : "") + " · " + fmt(t) + " F" : "";
+    if (el) el.textContent = n ? n + " dette" + (n > 1 ? "s" : "") + " · " + fmt(t) : "";
 }
 
 function debtAddRow(focus, l) {
@@ -1520,8 +1520,11 @@ async function saveDebts() {
             }
             return toast(body.error || "Erreur", "err");
         }
+        // Requête directe (pour lire la liste des lignes en erreur) : on vide
+        // aussi la copie locale des écrans, comme api() après une saisie.
+        LIVE.clear(), SWR_PAUSE = Date.now() + 15e3;
         closeModal();
-        toast(r.status === 200 ? body.count + " dette" + (body.count > 1 ? "s" : "") + " enregistrée" + (body.count > 1 ? "s" : "") + " · " + fmt(body.total) + " F" : "Enregistré", "ok");
+        toast(r.status === 200 ? body.count + " dette" + (body.count > 1 ? "s" : "") + " enregistrée" + (body.count > 1 ? "s" : "") + " · " + fmt(body.total) : "Enregistré", "ok");
         if (DEBT_FIXED) showClientDetail(DEBT_FIXED.id); else loadCreances();
     } catch (t) {
         btn.disabled = false;
