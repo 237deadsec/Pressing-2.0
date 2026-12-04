@@ -1,0 +1,17 @@
+import:
+  - satori://code/javascript/jsspector.yml
+  - satori://code/javascript/lint/biome.yml
+  - satori://code/javascript/lint/eslint.yml
+  - satori://code/javascript/lint/jscpd.yml
+  - satori://code/javascript/lint/jsdoc.yml
+  - satori://code/javascript/lint/jshint.yml
+  - satori://code/javascript/lint/prettier.yml
+  - satori://code/javascript/lint/standard.yml
+  - satori://code/javascript/npmaudit.yml
+  - satori://code/javascript/retirejs.yml
+  - satori://code/javascript/semgrep.yml
+  - satori://code/css/lint/stylelint.yml
+  - satori://code/osv-scanner.yml
+  - satori://code/semgrep.yml
+  - satori://code/trivy.yml
+  - satori://secrets/gitleaks.yml
