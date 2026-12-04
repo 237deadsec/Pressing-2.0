@@ -62,7 +62,7 @@ let U = null,
         if (hit && Date.now() - hit.at < 5e3) return structuredClone(hit.data);
         const page = currentPage;
         let old = null;
-        if (Date.now() > SWR_PAUSE && LPOFF.peek) old = await LPOFF.peek(url).catch(() => null);
+        if (REFRESH[page] && Date.now() > SWR_PAUSE && LPOFF.peek) old = await LPOFF.peek(url).catch(() => null);
         const net = LPOFF.call(url, opts, rawApi).then(d => (LIVE.set(url, { at: Date.now(), data: structuredClone(d) }), d));
         if (!old) return net;
         net.then(d => { if (currentPage === page && JSON.stringify(d) !== JSON.stringify(old)) refreshPage(page) }).catch(() => {});
@@ -85,10 +85,11 @@ let SEARCH_RESULTS = [], USERS_LIST = [], SWR_PAUSE = 0, CLIENT_DETAIL_SEQ = 0;
 
 // Réaffiche l'écran courant quand des données plus récentes sont arrivées
 // (elles sont alors servies par LIVE, sans nouvel appel au serveur).
+// Seuls ces écrans utilisent la copie locale (ailleurs, on attend le serveur).
+const REFRESH = { dashboard: () => loadDashboard(true), orders: () => loadOrders(), clients: () => $("client-detail-card").style.display === "none" && loadClients(),
+    creances: () => loadCreances(), pickup: () => loadPickup(), invoices: () => loadInvoices(), expenses: () => loadExpenses(), cash: () => loadCash() };
 function refreshPage(p) {
-    const f = { dashboard: () => loadDashboard(true), orders: loadOrders, clients: () => $("client-detail-card").style.display === "none" && loadClients(), creances: loadCreances,
-        pickup: loadPickup, invoices: loadInvoices, expenses: loadExpenses, cash: loadCash }[p];
-    if (f && !document.querySelector(".modal-overlay.open")) f();
+    if (REFRESH[p] && !document.querySelector(".modal-overlay.open")) REFRESH[p]();
 }
 
 
