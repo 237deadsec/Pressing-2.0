@@ -2,7 +2,7 @@ const { Router } = require('../router');
 const { pool, q, q1, qAll } = require('../db');
 const portal = require('../portal');
 const { fail, DATE_RE, PAYMENT_METHODS } = require('../config');
-const { logActivity } = require('../helpers');
+const { logActivity, issueInvoice } = require('../helpers');
 const { auth } = require('../middleware');
 
 const router = Router();
@@ -105,7 +105,7 @@ router.post('/:id/pay', auth('payments.create'), async (req, res) => {
     await db.query('BEGIN');
     client = (await db.query('SELECT id, name FROM clients WHERE id=$1', [id])).rows[0];
     if (!client) { await db.query('ROLLBACK'); return fail(res, 'Client introuvable', 404); }
-    const orders = (await db.query(`SELECT id, code, total FROM orders
+    const orders = (await db.query(`SELECT id, code, total, kind FROM orders
       WHERE client_id=$1 AND status<>'annule' ORDER BY day, id FOR UPDATE`, [id])).rows;
     const paid = new Map((await db.query(`SELECT order_id, SUM(amount)::int t FROM payments
       WHERE order_id = ANY($1) GROUP BY order_id`, [orders.map(o => o.id)])).rows.map(r => [r.order_id, r.t]));
@@ -121,7 +121,9 @@ router.post('/:id/pay', auth('payments.create'), async (req, res) => {
       const part = Math.min(bal, left);
       await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
         [o.id, part, method, now, req.user.username]);
-      applied.push({ order_id: o.id, code: o.code, amount: part });
+      // Commande encaissée : sa facture existe tout de suite (rien pour une dette du cahier).
+      const invoice_no = await issueInvoice(db, o.id, now);
+      applied.push({ order_id: o.id, code: o.code, amount: part, kind: o.kind, invoice_no: invoice_no || null });
       left -= part;
     }
     await db.query('COMMIT');

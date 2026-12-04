@@ -2,7 +2,7 @@ const { Router } = require('../router');
 const crypto = require('crypto');
 const { pool, q, q1, qAll } = require('../db');
 const { fail, hasPermission, STATUSES, PAYMENT_MODES, PAYMENT_METHODS, DATE_RE, TRANSITIONS, CANCELLABLE, IRONING_CATEGORY } = require('../config');
-const { getS, logActivity, orderWithPayments, nextOrderCode, nextInvoiceNo } = require('../helpers');
+const { getS, logActivity, orderWithPayments, nextOrderCode, nextInvoiceNo, issueInvoice } = require('../helpers');
 const { auth } = require('../middleware');
 const { localDate } = require('../config');
 const portal = require('../portal');
@@ -10,6 +10,12 @@ const portal = require('../portal');
 // Lien de l'espace client du client de la commande (créé au premier passage).
 async function withPortal(req, o, created) {
   if (!o) return o;
+  // Lien personnel seulement si la commande porte le numéro de la fiche :
+  // une commande saisie au seul nom n'imprime pas le lien d'un client
+  // (le bon garde le lien de suivi de cette commande seule).
+  const c = o.client_id ? await q1('SELECT phone FROM clients WHERE id=$1', [o.client_id]) : null;
+  const key = portal.phoneKey(o.phone);
+  if (!c || !key || portal.phoneKey(c.phone) !== key) { o.portal_url = null; o.portal_link_new = false; return o; }
   const r = created || await portal.ensurePortalToken(o.client_id);
   o.portal_url = portal.portalUrl(req, r.token);
   o.portal_link_new = !!r.created;
@@ -41,6 +47,24 @@ function offlineTime(at) {
 }
 // Une notification « commande prête » envoyée trois jours après n'aide personne.
 const freshEnough = (d) => !d || Date.now() - d.getTime() < 2 * 3600e3;
+
+/* Fiche client d'une commande saisie à la caisse.
+   Le numéro est la vraie clé (« 6 89 42 37 71 » = « +237689423771 ») : même
+   numéro et même nom → même fiche, même si le numéro est écrit autrement.
+   Sans numéro : la fiche de ce nom qui a un numéro, si elle est la seule
+   (sinon on ne devine pas : fiche sans numéro, ou nouvelle fiche). */
+async function findClient(db, name, phone) {
+  const rows = (await db.query('SELECT id, phone FROM clients WHERE lower(name)=lower($1) ORDER BY id LIMIT 50', [name])).rows;
+  const key = portal.phoneKey(phone);
+  if (key) {
+    return rows.find((r) => r.phone === phone)
+      || rows.find((r) => portal.phoneKey(r.phone) === key)
+      || null;
+  }
+  const withPhone = rows.filter((r) => portal.phoneKey(r.phone));
+  if (withPhone.length === 1) return withPhone[0];
+  return rows.find((r) => !String(r.phone || '').trim()) || null;
+}
 
 /* Saisie hors ligne datée d'une journée déjà clôturée (appareil resté hors
    ligne, ou date trafiquée) : la clôture reste figée, l'encaissement passe dans
@@ -174,10 +198,14 @@ async function createOrder(u, b, off = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    let cr = await client.query('SELECT id FROM clients WHERE lower(name)=lower($1) AND phone=$2', [name, phone]);
-    const cid = cr.rows[0]
-      ? cr.rows[0].id
+    const found = await findClient(client, name, phone);
+    const cid = found
+      ? found.id
       : (await client.query('INSERT INTO clients(name,phone) VALUES($1,$2) RETURNING id', [name, phone])).rows[0].id;
+    // Sans numéro, la commande est rattachée à la fiche (espace client,
+    // notifications et relances la retrouvent par la fiche) mais le numéro de
+    // la fiche n'est PAS recopié : un nom seul ne prouve pas l'identité, le
+    // bon imprimé ne doit montrer ni ce numéro ni le lien personnel.
 
     const when = at || new Date();
     const day = localDate(when);
@@ -206,9 +234,11 @@ async function createOrder(u, b, off = {}) {
     await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note) VALUES($1,NULL,$2,$3,$4,$5)',
       [orderId, 'depose', now, u.username, at ? 'Saisie hors ligne' : null]);
 
+    let paidNow = 0;
     if (b.payment !== 'Crédit') {
       if (collected > 0) await client.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
         [orderId, collected, b.payment, now, u.username]);
+      paidNow = collected;
     } else {
       const acompte = Math.max(0, Math.min(total, Math.round(+b.acompte || 0)));
       if (acompte > 0) {
@@ -216,7 +246,10 @@ async function createOrder(u, b, off = {}) {
         await client.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
           [orderId, acompte, aMethod, now, u.username]);
       }
+      paidNow = acompte;
     }
+    // Encaissé à la caisse : la facture existe tout de suite (liste des factures, impression).
+    if (paidNow > 0) await issueInvoice(client, orderId, now);
 
     await client.query('COMMIT');
     logActivity(u, 'create_order', 'order', orderId, `${code}${service === 'repassage' ? ' (repassage)' : ''} — ${name} — ${total} FCFA${at ? ' (saisie hors ligne)' : ''}`);
@@ -368,7 +401,8 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
   if (st === 'annule') {
     if (!CANCELLABLE.includes(o.status)) throw new OpError('Impossible d\'annuler une commande ' + o.status);
     if (!hasPermission(role, 'orders.cancel')) throw new OpError('Annulation non autorisée pour votre rôle', 403);
-    if (o.invoice_no && role !== 'gerant') throw new OpError('Commande facturée : annulation réservée au gérant', 403);
+    // Argent déjà encaissé (donc facture émise) : seul le gérant annule.
+    if (o.invoice_no && role !== 'gerant') throw new OpError('Commande déjà encaissée et facturée : annulation réservée au gérant', 403);
   } else {
     if (!hasPermission(role, 'orders.status')) throw new OpError('Changement de statut non autorisé pour votre rôle', 403);
     const allowed = TRANSITIONS[o.status] || [];
@@ -392,12 +426,18 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    let invoice_no = o.invoice_no, delivered_at = o.delivered_at;
+    // Relecture verrouillée : un encaissement simultané (qui crée la facture)
+    // ou un autre poste ne peut pas être écrasé par la copie lue plus haut.
+    const cur = (await client.query('SELECT status, invoice_no, delivered_at, invoiced_at FROM orders WHERE id=$1 FOR UPDATE', [o.id])).rows[0];
+    if (!cur || cur.status !== o.status) throw new OpError('La commande vient de changer sur un autre poste : rouvrez-la et recommencez', 409);
+    if (st === 'annule' && cur.invoice_no && role !== 'gerant')
+      throw new OpError('Commande déjà encaissée et facturée : annulation réservée au gérant', 403);
+    let invoice_no = cur.invoice_no, delivered_at = cur.delivered_at, invoiced_at = cur.invoiced_at;
     if (st === 'livre') {
       delivered_at = delivered_at || now;
-      if (!invoice_no) invoice_no = await nextInvoiceNo(client);
+      if (!invoice_no) { invoice_no = await nextInvoiceNo(client); invoiced_at = now; }
     }
-    await client.query('UPDATE orders SET status=$1,delivered_at=$2,invoice_no=$3,stage=$4 WHERE id=$5', [st, delivered_at, invoice_no, stage, o.id]);
+    await client.query('UPDATE orders SET status=$1,delivered_at=$2,invoice_no=$3,stage=$4,invoiced_at=$5 WHERE id=$6', [st, delivered_at, invoice_no, stage, invoiced_at, o.id]);
     await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note,client_uuid) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [o.id, o.status, st, now, user.username, note, uuid]);
     await client.query('COMMIT');

@@ -397,7 +397,7 @@ function nav(e) {
     const pg = $("p-" + e), h2 = pg && pg.querySelector(".card h2");
     if (h2 && meta && h2.textContent.trim().startsWith(meta.label)) h2.classList.add("dup-title");
     $$("#tabbar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === e));
-    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash(), "finances" === e && initFinances(), "pickup" === e && loadPickup(), "ironing" === e && loadIroning()
+    t && t.classList.add("active"), $$("#nav button").forEach(t => t.classList.toggle("active", t.dataset.page === e)), $("sidebar").classList.remove("open"), $("overlay").classList.remove("open"), "dashboard" === e && loadDashboard(), "orders" === e && (ordersPage = 1, loadOrders()), "clients" === e && loadClients(), "creances" === e && loadCreances(), "catalog" === e && loadCatalogAdmin(), "subscriptions" === e && loadSubscriptions(), "users" === e && loadUsers(), "settings" === e && loadSettings(), "print" === e && loadPrintPage(), "reports" === e && initReports(), "activity" === e && loadActivityLog(), "expenses" === e && initExpenses(), "invoices" === e && initInvoices(), "cash" === e && initCash(), "finances" === e && initFinances(), "pickup" === e && (loadPickup(), loadPortalLinks()), "ironing" === e && loadIroning()
 }
 
 // Bordure sous la barre du haut dès qu'on fait défiler.
@@ -811,8 +811,10 @@ function showReceipt(t, e, opts) {
         const intro = t.portal_url ? "Suivez toutes vos commandes dans votre espace client :" : "Suivez l'avancement ici :";
         const keep = t.portal_url && t.portal_link_new ? "\nGardez ce lien : il reste valable pour vos prochains dépôts.\n" : "";
         const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\n${intro}\n${link}\n${keep}\nMerci pour votre confiance !`);
-        wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> Envoyer sur WhatsApp</a>`;
+        wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" onclick="markPortalSent(${+t.client_id || 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> Envoyer sur WhatsApp</a>`;
     }
+    // Commande déjà encaissée : sa facture existe, on peut la sortir tout de suite.
+    if (isBon && t.invoice_no && t.id) wa += `<button class="btn-o btn-sm" onclick="printOrder(${+t.id},'facture')">${icon("receipt")} Facture ${esc(t.invoice_no)}</button>`;
     const L = PRINT.layoutOf(S);
     PRINT.openDialog({
         kind: isBon ? "bon" : "facture",
@@ -900,7 +902,7 @@ async function showOrder(t) {
             a.service === "repassage" && "pret" === t && "detachage" === a.stage
               ? s += `<button class="btn btn-sm" onclick="advanceIroning(${a.id})">▶ Repassage</button>`
               : s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
-        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && a.track_token && a.phone && (e = location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\nSuivez votre commande " + a.code + " ici :\n" + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
+        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && (a.portal_url || a.track_token) && a.phone && (e = a.portal_url || location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\n" + (a.portal_url ? "Suivez votre commande " + a.code + " et toutes vos commandes dans votre espace client :\n" : "Suivez votre commande " + a.code + " ici :\n") + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" rel="noopener" onclick="markPortalSent(${a.portal_url ? +a.client_id : 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
     }
@@ -933,7 +935,10 @@ async function doPay(t) {
                 amount: parseInt($("pay-amt").value),
                 method: $("pay-met").value
             })
-        }), closeModal(), toast("Paiement enregistré", "ok"), showOrder(t)
+        }), closeModal(), await showOrder(t);
+        // Facture créée par le serveur au paiement : on la propose aussitôt (hors ligne, elle viendra à la synchronisation).
+        const inv = await api("/api/orders/" + t).catch(() => null);
+        inv && inv.invoice_no ? (toast("Paiement enregistré : facture " + inv.invoice_no + " prête", "ok"), showReceipt(inv, "facture")) : toast("Paiement enregistré", "ok")
     } catch (t) {
         toast(t.message, "err")
     }
@@ -1215,7 +1220,7 @@ async function showClientDetail(id) {
             (c.notes ? '<div class="cl-notes">' + esc(c.notes) + '</div>' : '') + '</div>' +
             '<div class="cl-actions">' +
             (hasPerm('clients.edit') ? '<button class="btn btn-sm" onclick="editClientModal(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Modifier</button>' : '') +
-            (c.due > 0 && hasPerm('payments.create') ? '<button class="btn btn-ok btn-sm" onclick="quickPayment(' + c.id + ',\'client\')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button>' : '') +
+            (c.due > 0 && hasPerm('payments.create') ? '<button class="btn btn-ok btn-sm" onclick="quickPayment(' + (+c.id) + ',\'client\')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button>' : '') +
             (hasPerm('debts.create') ? '<button class="btn-o btn-sm" onclick="showDebtEntry(' + c.id + ')">📒 Dette antérieure</button>' : '') +
             '<button class="btn-o btn-sm" onclick="showRecapDialog(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Récapitulatif</button></div>' +
             '</div></div>' +
@@ -1313,7 +1318,7 @@ async function loadCreances() {
                 '<td class="text-right">' + fmt(c.paid) + '</td>' +
                 '<td class="text-right" style="color:var(--warn);font-weight:600">' + fmt(c.due) +
                 (c.prior_due ? '<div class="muted" style="font-weight:400;font-size:.78rem">dont cahier ' + fmt(c.prior_due) + '</div>' : '') + '</td>' +
-                (hasPerm('payments.create') ? '<td><button class="btn btn-sm" onclick="quickPayment(' + c.id + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button></td>' : '<td></td>') +
+                (hasPerm('payments.create') ? '<td><button class="btn btn-sm" onclick="quickPayment(' + (+c.id) + ')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button></td>' : '<td></td>') +
                 '</tr>';
         }).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune créance</td></tr>';
     } catch(t) {
@@ -1357,6 +1362,9 @@ async function submitQuickPayment(clientId) {
         closeModal();
         toast("Paiement de " + fmt(r.amount) + " enregistré (" + r.applied.length + " ligne" + (r.applied.length > 1 ? "s" : "") + " soldée" + (r.applied.length > 1 ? "s" : "") + " ou réduite" + (r.applied.length > 1 ? "s" : "") + ")", "ok");
         if (QP_AFTER === "client") showClientDetail(clientId); else loadCreances();
+        // Commande encaissée = facture émise : on l'ouvre quand une seule commande est réglée.
+        var billed = r.applied.filter(function(x) { return x.invoice_no; });
+        if (billed.length === 1) printOrder(billed[0].order_id, "facture");
     } catch(t) {
         if (btn) btn.disabled = false;
         toast(t.message, "err");
@@ -1542,7 +1550,7 @@ async function cancelDebt(id) {
         showOrder(id);
     } catch (t) {
         toast(t.message, "err");
-    }
+    } finally { if (btn) btn.disabled = false; }
 }
 
 /* ══════ SECTION 11 : CATALOGUE — ADMINISTRATION CRUD ════════════ */
@@ -2325,11 +2333,11 @@ async function loadInvoices() {
         $("inv-summary").textContent = `${r.total} facture${r.total > 1 ? "s" : ""} — ${fmt(r.amount)}`;
         $("invoices-body").innerHTML = r.invoices.map(i => `<tr>
           <td><strong>${esc(i.invoice_no)}</strong></td>
-          <td style="white-space:nowrap">${esc(i.delivered_at ? new Date(i.delivered_at).toLocaleDateString("fr-FR") : i.day)}</td>
+          <td style="white-space:nowrap">${esc(i.invoiced_at ? new Date(i.invoiced_at).toLocaleDateString("fr-FR") : i.day)}</td>
           <td><a href="#" onclick="showOrder(${+i.id});return false">${esc(i.code)}</a></td>
           <td class="truncate">${esc(i.client_name)}</td>
           <td class="text-right">${fmt(i.total)}</td>
-          <td class="text-right" style="color:${i.balance > 0 ? "var(--err)" : "var(--ok)"}">${i.balance > 0 ? fmt(i.balance) : "Soldé"}</td>
+          <td class="text-right" style="color:${i.status === "annule" ? "var(--txt2)" : i.balance > 0 ? "var(--err)" : "var(--ok)"}">${i.status === "annule" ? "Annulée" : i.balance > 0 ? fmt(i.balance) : "Soldé"}</td>
           <td style="white-space:nowrap"><button class="btn-o btn-sm" onclick="printOrder(${+i.id},'facture',{duplicata:true})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Réimprimer</button>
           ${i.client_id ? `<button class="btn-o btn-sm" onclick="showRecapDialog(${+i.client_id})">Récap client</button>` : ""}</td>
         </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune facture sur cette période</td></tr>';
@@ -2725,6 +2733,37 @@ async function remindPush(i) {
     catch (e) { toast(e.message, "err") }
 }
 
+/* Liens de suivi jamais envoyés : un bouton WhatsApp par client. */
+let LINKS = [];
+async function loadPortalLinks() {
+    const box = $("links-list");
+    if (!box) return;
+    try {
+        LINKS = (await api("/api/reminders/links")).clients;
+        $("links-summary").innerHTML = LINKS.length
+            ? `<b>${LINKS.length}</b> client${LINKS.length > 1 ? "s" : ""} sans lien de suivi : envoyez-le, il reste valable pour toutes ses commandes.`
+            : "Tous les clients en cours ont reçu leur lien de suivi.";
+        box.innerHTML = LINKS.length ? `<div style="overflow-x:auto"><table class="pickup-table"><thead><tr><th>Client</th><th>Commandes en cours</th><th></th></tr></thead><tbody>${LINKS.map((c, i) => `
+          <tr><td class="truncate">${esc(c.name)}<div class="card-sub">${esc(c.phone)}</div></td>
+            <td>${c.orders} · ${esc(c.last_code)}</td>
+            <td style="white-space:nowrap"><button class="btn btn-sm btn-wa" onclick="sendLinkWhatsApp(${i})">${icon("message")} Envoyer le lien</button></td></tr>`).join("")}</tbody></table></div>` : "";
+    } catch (e) { box.innerHTML = ""; }
+}
+
+async function sendLinkWhatsApp(i) {
+    const c = LINKS[i];
+    if (!c) return;
+    window.open(portalWaUrl({ name: c.name, phone: c.phone, url: c.url }), "_blank", "noopener");
+    await markPortalSent(c.id);
+    loadPortalLinks();
+}
+
+// Le lien de suivi est parti (WhatsApp ouvert depuis la caisse) : le client sort de la liste « à envoyer ».
+async function markPortalSent(clientId) {
+    if (!(+clientId > 0)) return;
+    try { await api(`/api/reminders/links/${+clientId}/sent`, "POST", {}); } catch (e) {}
+}
+
 async function savePickupSettings() {
     try {
         await api("/api/reminders/settings", "PUT", { auto: $("pickup-auto").checked, after: +$("pickup-after").value, every: +$("pickup-every").value, max: +$("pickup-max").value });
@@ -2797,7 +2836,7 @@ function portalWaUrl(r) {
     return 'https://wa.me/' + p + '?text=' + encodeURIComponent(msg);
 }
 async function sendPortalLink(id) {
-    try { var r = await api('/api/clients/' + id + '/portal-link'); window.open(portalWaUrl(r), '_blank'); }
+    try { var r = await api('/api/clients/' + id + '/portal-link'); window.open(portalWaUrl(r), '_blank'); markPortalSent(id); }
     catch (e) { toast(e.message, 'err'); }
 }
 async function copyPortalLink(id) {

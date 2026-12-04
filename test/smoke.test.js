@@ -619,10 +619,24 @@ describe('base existante (schéma de production)', () => {
     const c = new Client({ connectionString: dbUrl(name) });
     await c.connect();
     await c.query(fs.readFileSync(path.join(__dirname, 'fixtures', 'legacy-prod.sql'), 'utf8'));
+    // Commande encaissée à la caisse sans numéro de téléphone (avant 2026-12-04 :
+    // pas de facture avant le retrait, et invisible dans l'espace client).
+    await c.query(`INSERT INTO public.orders(id, code, type, client_id, client_name, phone, subtotal, total, status, payment_mode, day, created_at, created_by, track_token)
+      VALUES (2, 'LP-261127-0002', 'kilo', 1, 'Awa', '', 1400, 1400, 'traitement', 'Espèces', '2026-11-27', '2026-11-27T15:00:00.000Z', 'gerant', 'tok-legacy-0002x')`);
+    await c.query(`INSERT INTO public.payments(id, order_id, amount, method, created_at, created_by) VALUES (1, 2, 1400, 'Espèces', '2026-11-27T15:00:00.000Z', 'gerant')`);
+    await c.query("SELECT setval('public.orders_id_seq', 2), setval('public.payments_id_seq', 1)");
     await c.end();
     srv = await startServer(name);
   });
   after(async () => { if (srv) await srv.stop(); await dropDb(name); });
+
+  test('rattrapage 2026-12-04 : facture des commandes déjà encaissées', async () => {
+    const { rows } = await sql(name, 'SELECT id, phone, invoice_no, invoiced_at FROM orders WHERE id IN (1,2) ORDER BY id');
+    assert.equal(rows[0].invoice_no, null, 'commande à crédit sans paiement : pas de facture');
+    assert.equal(rows[1].invoice_no, 'FAC-00002');
+    assert.equal(rows[1].invoiced_at, '2026-11-27T15:00:00.000Z');
+    assert.equal(rows[1].phone, '', 'le numéro de la fiche n\'est pas recopié (le nom seul ne prouve pas l\'identité)');
+  });
 
   test('conserve les données existantes', async () => {
     const call = await login(srv.base, 'gerant', '0000');
