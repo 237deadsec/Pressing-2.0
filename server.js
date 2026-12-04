@@ -8,7 +8,7 @@ const os = require('os');
    MODULES
    ══════════════════════════════════════════════════════════════════ */
 const { PORT, fail } = require('./src/config');
-const { pool, initDB } = require('./src/db');
+const { pool, initDB, dbTiming } = require('./src/db');
 const { loadPermissions } = require('./src/helpers');
 const { router: shellRouter, sendIndex } = require('./src/shell');
 
@@ -68,6 +68,23 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 // Trust proxy (Cloudflare Tunnel, NGINX, Vercel)
 app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+
+/* ── Server-Timing : temps serveur, base et démarrage à froid, visibles dans
+   l'onglet Réseau du navigateur (et mesurables après un déploiement). ── */
+let _coldStart = true;
+app.use('/api', (req, res, next) => {
+  const m = { n: 0, ms: 0 }, t0 = process.hrtime.bigint(), cold = _coldStart;
+  _coldStart = false;
+  const writeHead = res.writeHead;
+  res.writeHead = function (...args) {
+    if (!res.headersSent) {
+      const total = Number(process.hrtime.bigint() - t0) / 1e6;
+      res.setHeader('Server-Timing', `app;dur=${total.toFixed(1)}, db;dur=${m.ms.toFixed(1)};desc="${m.n} requetes"` + (cold ? ', cold;desc="demarrage a froid"' : ''));
+    }
+    return writeHead.apply(this, args);
+  };
+  dbTiming.run(m, next);
+});
 
 /* ── DB init lazy (Vercel : exécuté à la première requête API) ── */
 let _dbReady = false, _dbInitP = null;

@@ -325,6 +325,35 @@
     return findOrder(o.id);
   }
 
+  // Réponse serveur + saisies hors ligne pas encore envoyées.
+  function withLocal(url, data) {
+    const path = url.split('?')[0];
+    if (/^\/api\/orders\/\d+$/.test(path)) return overlay(data);
+    if (path === '/api/orders' && data && data.orders) {
+      data.orders = data.orders.map(overlay);
+      const p = new URL(url, location.origin).searchParams;
+      if ((+p.get('page') || 1) === 1 && !p.get('from') && !p.get('to')) {
+        const st = p.get('status') || 'all', qq = (p.get('q') || '').toLowerCase();
+        const mine = localOrders().filter((o) => (st === 'all' || o.status === st)
+          && (!qq || [o.code, o.client_name, o.phone].some((v) => String(v || '').toLowerCase().includes(qq))));
+        data.orders = mine.concat(data.orders);
+      }
+    }
+    return data;
+  }
+
+  // Dernière réponse connue pour cette adresse (même utilisateur, moins de 12 h),
+  // pour afficher un écran tout de suite pendant que le serveur répond.
+  async function peek(url) {
+    await ready;
+    if (NO_CACHE.test(url)) return null;
+    const u = user();
+    if (!u.id || meta.userId !== u.id) return null;
+    const c = await get('c:' + url);
+    if (!c || !c.data || Date.now() - c.at > 12 * 3600e3) return null;
+    return withLocal(url, clone(c.data));
+  }
+
   /* ── Point d'entrée de toutes les requêtes de l'appli ─────────────── */
   async function call(url, opts, raw) {
     await ready;
@@ -355,20 +384,10 @@
       }
       setOnline(true);
       if (url === '/api/bootstrap') onBootstrap(data, raw);
-      cachePut(url, data);
-      const path = url.split('?')[0];
-      if (/^\/api\/orders\/\d+$/.test(path)) return overlay(data);
-      if (path === '/api/orders' && data && data.orders) {
-        data.orders = data.orders.map(overlay);
-        const p = new URL(url, location.origin).searchParams;
-        if ((+p.get('page') || 1) === 1 && !p.get('from') && !p.get('to')) {
-          const st = p.get('status') || 'all', qq = (p.get('q') || '').toLowerCase();
-          const mine = localOrders().filter((o) => (st === 'all' || o.status === st)
-            && (!qq || [o.code, o.client_name, o.phone].some((v) => String(v || '').toLowerCase().includes(qq))));
-          data.orders = mine.concat(data.orders);
-        }
-      }
-      return data;
+      // Copie figée avant les ajouts locaux ci-dessous (sinon la copie gardée
+      // contenait déjà les saisies en attente, ajoutées une 2e fois à la relecture).
+      if (!NO_CACHE.test(url)) cachePut(url, clone(data));
+      return withLocal(url, data);
     }
 
     // Écritures : création de commande, encaissement, changement d'étape.
@@ -587,6 +606,7 @@
 
   window.LPOFF = {
     call(url, opts, raw) { RAW = RAW || raw; return call(url, opts || {}, raw); },
+    peek,
     sync, dismiss, beforeLogout, showPanel,
     state: () => ({ online, queue: queue.length, conflicts: conflicts.length, syncing, authNeeded, snapAt: snap && snap.at, shell: meta.shell })
   };
