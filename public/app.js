@@ -1793,7 +1793,7 @@ const PERM_LABELS = {
   'expenses.view': 'Voir toutes les dépenses', 'expenses.create': 'Saisir une dépense', 'expenses.manage': 'Annuler / antidater une dépense',
   'cash.close': 'Clôturer la journée', 'cash.view': 'Voir et clôturer les journées passées',
   'debts.create': 'Saisir / annuler les dettes antérieures (cahiers)',
-  'finances.view': 'Voir les finances (caisse, versements)', 'deposits.manage': 'Enregistrer / annuler un versement'
+  'finances.view': 'Voir les finances (caisse, versements)', 'deposits.manage': 'Valider / annuler un versement (bordereau)'
 };
 
 let PERMS_DATA = null;
@@ -2135,7 +2135,7 @@ function closingDoc(c) {
     if (notes.length) sections.push({ heading: "À vérifier", kv: notes });
     return {
         title: `${r.shop || S.shop_name || "Light Pressing"} — Clôture du ${frDay(c.day)}`,
-        subtitle: `Clôturée le ${new Date(c.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} par ${c.created_by}`,
+        subtitle: `${c.reference ? "Réf. " + c.reference + " · " : ""}Clôturée le ${new Date(c.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} par ${c.created_by}`,
         sections
     };
 }
@@ -2506,7 +2506,8 @@ async function loadCash() {
         if (d.closing) {
             const c = d.closing, r = c.report || {}, a = r.activity || {}, o = a.orders || {};
             h += `<div class="cash-closed"><div><b>Journée du ${frDay(c.day)} clôturée</b> par ${esc(c.created_by)} le ${esc(new Date(c.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}.
-                Le rapport ci-dessous est figé.</div>${cashExportBtns(c.day)}</div>
+                Le rapport ci-dessous est figé.${c.reference ? `<div class="mt-8">Référence du bordereau : <b id="cash-ref" style="font-size:1.15em;letter-spacing:.04em">${esc(c.reference)}</b></div>` : ""}</div>
+                <div class="export-btns"><button class="btn btn-sm" onclick="printBordereau('${esc(c.day)}')">Bordereau de versement</button>${cashExportBtns(c.day)}</div></div>
               <div class="rp-kpis mt-16">
                 ${cashStat(fmt(c.expected_cash), "Attendu en caisse", `${fmt(c.cash_in)} reçus − ${fmt(c.expenses_cash)} de dépenses`)}
                 ${cashStat(fmt(c.counted_cash), "Compté")}
@@ -2556,11 +2557,30 @@ async function closeCash() {
     if (hasPerm("cash.view")) body.day = $("cash-day").value;
     if (!confirm("Clôturer la journée ? La caisse et le rapport du jour seront figés.")) return;
     try {
-        await api("/api/cash/close", "POST", body);
+        const c = await api("/api/cash/close", "POST", body);
         $("cash-counted").value = ""; $("cash-note").value = "";
-        toast("Journée clôturée", "ok");
-        loadCash();
+        toast("Journée clôturée — référence " + (c.reference || ""), "ok");
+        CASH_CLOSING = c;
+        await loadCash();
+        printBordereau(c.day);
         if (hasPerm("cash.view")) loadCashHistory();
+    } catch (e) { toast(e.message, "err") }
+}
+
+/* Bordereau de versement : accompagne l'argent remis au superviseur ou au gérant,
+   qui saisit sa référence dans Finances pour valider le versement. */
+async function printBordereau(day) {
+    try {
+        const c = CASH_CLOSING && CASH_CLOSING.day === day ? CASH_CLOSING : await api("/api/cash/report/" + encodeURIComponent(day));
+        printDoc({
+            title: `${S.shop_name || "Light Pressing"} — Bordereau de versement`,
+            subtitle: `Référence ${c.reference || "—"} · clôture du ${frDay(c.day)}`,
+            sections: [{ kv: [["Référence", c.reference || "—"], ["Journée du", frDay(c.day)], ["Clôturée par", c.created_by],
+                ["Clôturée le", new Date(c.created_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })],
+                ["Espèces attendues (F)", c.expected_cash], ["Espèces comptées et remises (F)", c.counted_cash], ["Écart de caisse (F)", c.diff],
+                ["Remarque", c.note || "—"], ["Mobile Money du jour (F, pas dans l'enveloppe)", c.momo], ["Destination", "Caisse comptabilité"]] },
+                { heading: "Signatures", kv: [["Remis par (caisse)", " "], ["Reçu par (superviseur / gérant)", " "], ["Date de réception", " "]] }]
+        });
     } catch (e) { toast(e.message, "err") }
 }
 
@@ -2584,9 +2604,9 @@ async function loadCashHistory() {
 }
 
 
-/* ══════ SECTION 14f2 : FINANCES (caisse, clôtures, versements, créances) ══ */
+/* ══════ SECTION 14f2 : FINANCES (tableau de bord, versements par bordereau) ══ */
 
-let FIN = null;
+let FIN = null, FIN_CLOSING = null;
 
 function initFinances() {
     if (!$("fin-to").value) {
@@ -2594,44 +2614,59 @@ function initFinances() {
         $("fin-from").value = localDay(d); $("fin-to").value = localDay();
     }
     $("fin-deposit-card").hidden = !hasPerm("deposits.manage");
-    $("fin-creances-card").hidden = !hasPerm("creances.view");
     loadFinances();
 }
 
 async function loadFinances() {
     try {
         const d = FIN = await api(`/api/finances?from=${encodeURIComponent($("fin-from").value)}&to=${encodeURIComponent($("fin-to").value)}`);
-        const c = d.cash, p = d.period;
-        const sel = $("fin-dest");
-        if (!sel.options.length) sel.innerHTML = d.destinations.map(x => `<option>${esc(x)}</option>`).join("");
+        const t = d.to_deposit, o = d.open, p = d.period;
         let h = `<div class="rp-kpis">
-            ${cashStat(fmt(c.in_till), "Espèces en caisse", "Clôturé non versé + depuis la dernière clôture", "hero", "fin-in-till")}
-            ${cashStat(fmt(c.closed_available), "Clôturé, pas encore versé", d.last_closed ? "Dernière clôture : " + frDay(d.last_closed) : "Aucune clôture", "", "fin-available")}
-            ${cashStat(fmt(c.open_expected), "Depuis la dernière clôture", `${fmt(c.open_cash_in)} reçus − ${fmt(c.open_expenses_cash)} de dépenses`)}
-            ${cashStat(fmt(c.open_momo), "Mobile Money non clôturé", "Pas dans le tiroir")}
-            <div class="stat-card" id="fin-creances-kpi" hidden><div class="lbl">Créances clients</div><div class="val" id="fin-creances-total">…</div><div class="sub" id="fin-creances-sub"></div></div>
+            ${cashStat(fmt(d.ca.today), "Chiffre d'affaires du jour", `${d.ca.today_n} commande${d.ca.today_n > 1 ? "s" : ""}`, "hero", "fin-ca-today")}
+            ${cashStat(fmt(d.ca.month), "Chiffre d'affaires du mois")}
+            ${cashStat(fmt(d.ca.total), "Chiffre d'affaires total", "Depuis le début, hors dettes antérieures", "", "fin-ca-total")}
+            ${cashStat(fmt(d.paid_today.cash + d.paid_today.momo), "Encaissé aujourd'hui", `${fmt(d.paid_today.cash)} espèces · ${fmt(d.paid_today.momo)} Mobile Money`)}
           </div>
-          <h3 class="mt-16">Sur la période du ${frDay(d.from)} au ${frDay(d.to)}</h3>
-          <div class="rp-minor"><span>Clôtures <b>${p.closings_n}</b></span><span>Espèces reçues <b>${fmt(p.cash_in)}</b></span>
-            <span>Mobile Money <b>${fmt(p.momo)}</b></span><span>Dépenses en espèces <b>${fmt(p.expenses_cash)}</b></span>
-            <span>Écarts <b style="color:${p.diff ? "var(--danger)" : "inherit"}">${p.diff > 0 ? "+" : ""}${fmt(p.diff)}</b></span>
-            <span>Versé <b>${fmt(p.deposits)}</b> (${p.deposits_n})</span></div>`;
+          <div class="rp-kpis mt-8">
+            ${cashStat(fmt(t.cash), "Clôtures pas encore versées", `${t.n} clôture${t.n > 1 ? "s" : ""} en espèces (hors Mobile Money)`, t.late_n ? "neg" : "", "fin-to-deposit")}
+            ${cashStat(fmt(o.expected), "Espèces non clôturées", `${fmt(o.cash_in)} reçus − ${fmt(o.expenses_cash)} de dépenses`)}
+            ${cashStat(fmt(d.in_shop), "Total espèces à la boutique", "Clôturé non versé + non clôturé", "", "fin-in-shop")}
+            <div class="stat-card" id="fin-creances-kpi" hidden><div class="lbl">Créances clients</div><div class="val" id="fin-creances-total">…</div><div class="sub"><a href="#" onclick="nav('creances');return false" id="fin-creances-sub"></a></div></div>
+          </div>`;
+        if (t.late_n) h += `<div class="alert-box mt-8">${t.late_n} clôture${t.late_n > 1 ? "s" : ""} de plus d'un jour ${t.late_n > 1 ? "attendent" : "attend"} encore d'être versée${t.late_n > 1 ? "s" : ""} à la comptabilité.</div>`;
+        h += `<h3 class="mt-16">Sur la période du ${frDay(d.from)} au ${frDay(d.to)}</h3>
+          <div class="rp-minor"><span>Chiffre d'affaires <b>${fmt(d.ca.period)}</b></span><span>Clôtures <b>${p.closings_n}</b></span>
+            <span>Espèces reçues <b>${fmt(p.cash_in)}</b></span><span>Mobile Money <b>${fmt(p.momo)}</b></span>
+            <span>Écarts de caisse <b style="color:${p.diff ? "var(--danger)" : "inherit"}">${p.diff > 0 ? "+" : ""}${fmt(p.diff)}</b></span>
+            <span>Versé à la comptabilité <b>${fmt(p.deposits)}</b> (${p.deposits_n})</span></div>`;
         $("fin-content").innerHTML = h;
 
+        let w = `<table><thead><tr><th>Clôture du</th><th>Référence</th><th>Par</th><th class="text-right">Espèces comptées</th><th></th></tr></thead><tbody>`;
+        if (!t.closings.length) w += `<tr><td colspan="5" class="text-center" style="padding:16px;color:var(--txt2)">Tout est versé</td></tr>`;
+        t.closings.slice().reverse().forEach(c => {
+            w += `<tr><td style="white-space:nowrap">${frDay(c.day)}</td><td><code>${esc(c.reference || "")}</code></td><td>${esc(c.created_by)}</td><td class="text-right">${fmt(c.counted_cash)}</td><td>${c.late ? '<span class="badge badge-danger">En retard</span>' : ""}</td></tr>`;
+        });
+        $("fin-waiting").innerHTML = w + "</tbody></table>";
+
         const canManage = hasPerm("deposits.manage");
-        let v = `<table><thead><tr><th>Date</th><th>Destination</th><th>Référence</th><th>Remarque</th><th>Par</th><th class="text-right">Montant</th>${canManage ? "<th></th>" : ""}</tr></thead><tbody>`;
-        if (!d.deposits.length) v += `<tr><td colspan="7" class="text-center" style="padding:16px;color:var(--txt2)">Aucun versement sur la période</td></tr>`;
+        let v = `<table><thead><tr><th>Versé le</th><th>Référence</th><th>Clôture du</th><th class="text-right">Bordereau</th><th class="text-right">Reçu</th><th>Remarque</th><th>Validé par</th>${canManage ? "<th></th>" : ""}</tr></thead><tbody>`;
+        if (!d.deposits.length) v += `<tr><td colspan="8" class="text-center" style="padding:16px;color:var(--txt2)">Aucun versement sur la période</td></tr>`;
         d.deposits.forEach(x => {
-            v += `<tr><td style="white-space:nowrap">${frDay(x.day)}</td><td>${esc(x.destination)}</td><td>${esc(x.reference || "")}</td><td>${esc(x.note || "")}</td><td>${esc(x.created_by)}</td><td class="text-right">${fmt(x.amount)}</td>${canManage ? `<td><button class="btn-o btn-sm btn-danger-ghost" onclick="deleteDeposit(${+x.id})">Annuler</button></td>` : ""}</tr>`;
+            const gap = x.counted_cash != null ? x.amount - x.counted_cash : 0;
+            v += `<tr><td style="white-space:nowrap">${frDay(x.day)}</td><td><code>${esc(x.reference || "—")}</code></td><td>${x.closing_day ? frDay(x.closing_day) : "—"}</td>
+              <td class="text-right">${x.counted_cash != null ? fmt(x.counted_cash) : "—"}</td>
+              <td class="text-right" style="color:${gap ? "var(--danger)" : "inherit"}">${fmt(x.amount)}</td><td>${esc(x.note || "")}</td><td>${esc(x.created_by)}</td>
+              ${canManage ? `<td style="white-space:nowrap"><button class="btn-o btn-sm" onclick="printDepositReceipt(${+x.id})">Reçu</button> <button class="btn-o btn-sm btn-danger-ghost" onclick="deleteDeposit(${+x.id})">Annuler</button></td>` : ""}</tr>`;
         });
         $("fin-deposits").innerHTML = v + "</tbody></table>";
 
-        let k = `<table><thead><tr><th>Jour</th><th>Par</th><th class="text-right">Espèces reçues</th><th class="text-right">Dépenses</th><th class="text-right">Attendu</th><th class="text-right">Compté</th><th class="text-right">Écart</th><th class="text-right">Mobile Money</th></tr></thead><tbody>`;
+        let k = `<table><thead><tr><th>Jour</th><th>Référence</th><th>Par</th><th class="text-right">Attendu</th><th class="text-right">Compté</th><th class="text-right">Écart</th><th class="text-right">Mobile Money</th><th>Versement</th></tr></thead><tbody>`;
         if (!d.closings.length) k += `<tr><td colspan="8" class="text-center" style="padding:16px;color:var(--txt2)">Aucune clôture sur la période</td></tr>`;
         const canCash = pageAllowed("cash") && hasPerm("cash.view");
         d.closings.forEach(x => {
             const day = canCash ? `<a href="#" onclick="openClosing('${esc(x.day)}');return false">${frDay(x.day)}</a>` : frDay(x.day);
-            k += `<tr><td style="white-space:nowrap">${day}</td><td>${esc(x.created_by)}</td><td class="text-right">${fmt(x.cash_in)}</td><td class="text-right">${fmt(x.expenses_cash)}</td><td class="text-right">${fmt(x.expected_cash)}</td><td class="text-right">${fmt(x.counted_cash)}</td><td class="text-right" style="color:${x.diff === 0 ? "inherit" : "var(--danger)"}" title="${esc(x.note || "")}">${x.diff > 0 ? "+" : ""}${fmt(x.diff)}</td><td class="text-right">${fmt(x.momo)}</td></tr>`;
+            const dep = x.deposit_id ? `${frDay(x.deposit_day)} · ${esc(x.deposit_by)}` : x.legacy ? '<span style="color:var(--ink-3)">Ancien versement</span>' : !(x.counted_cash > 0) ? '<span style="color:var(--ink-3)">Rien à verser</span>' : '<span style="color:var(--warn)">À verser</span>';
+            k += `<tr><td style="white-space:nowrap">${day}</td><td><code>${esc(x.reference || "")}</code></td><td>${esc(x.created_by)}</td><td class="text-right">${fmt(x.expected_cash)}</td><td class="text-right">${fmt(x.counted_cash)}</td><td class="text-right" style="color:${x.diff === 0 ? "inherit" : "var(--danger)"}" title="${esc(x.note || "")}">${x.diff > 0 ? "+" : ""}${fmt(x.diff)}</td><td class="text-right">${fmt(x.momo)}</td><td style="white-space:nowrap">${dep}</td></tr>`;
         });
         $("fin-closings").innerHTML = k + "</tbody></table>";
         if (hasPerm("creances.view")) loadFinanceCreances();
@@ -2643,32 +2678,78 @@ async function loadFinanceCreances() {
         const r = await api("/api/creances");
         $("fin-creances-kpi").hidden = false;
         $("fin-creances-total").textContent = fmt(r.total_due);
-        $("fin-creances-sub").textContent = r.count + " client" + (r.count > 1 ? "s" : "") + " doi" + (r.count > 1 ? "vent" : "t") + " de l'argent";
-        const top = r.clients.slice(0, 10);
-        let h = `<table><thead><tr><th>Client</th><th>Téléphone</th><th class="text-right">Commandes</th><th class="text-right">Dû</th></tr></thead><tbody>`;
-        if (!top.length) h += `<tr><td colspan="4" class="text-center" style="padding:16px;color:var(--txt2)">Aucune créance</td></tr>`;
-        top.forEach(c => { h += `<tr><td>${esc(c.name)}</td><td>${esc(c.phone || "-")}</td><td class="text-right">${+c.unpaid_orders || 0}</td><td class="text-right" style="color:var(--warn);font-weight:600">${fmt(c.due)}</td></tr>`; });
-        $("fin-creances").innerHTML = h + "</tbody></table>" + (r.clients.length > top.length ? `<p class="card-sub mt-8">Les ${top.length} plus grosses sur ${r.clients.length}.</p>` : "");
-    } catch (e) { $("fin-creances").textContent = e.message }
+        $("fin-creances-sub").textContent = `${r.count} client${r.count > 1 ? "s" : ""} · voir les créances`;
+    } catch (_) {}
 }
 
-function openClosing(day) { nav("cash"); $("cash-day").value = day; loadCash(); }
+function openClosing(day) { $("cash-day").value = day; nav("cash"); }
 
-async function saveDeposit() {
-    const body = { amount: +$("fin-amount").value, destination: $("fin-dest").value, reference: $("fin-ref").value.trim(), note: $("fin-note").value.trim() };
-    if (!(body.amount > 0)) return toast("Indiquez un montant", "err");
-    if (FIN && body.amount > FIN.cash.closed_available) return toast(FIN.cash.closed_available > 0 ? `Seulement ${fmt(FIN.cash.closed_available)} d'argent clôturé à verser. Clôturez d'abord la journée.` : "Aucun argent clôturé à verser. Clôturez d'abord la journée.", "err");
-    if (!confirm(`Enregistrer un versement de ${fmt(body.amount)} (${body.destination}) ? Cet argent sort de la caisse.`)) return;
+/* Étape 1 : la référence du bordereau → la clôture correspondante. */
+async function findDepositClosing() {
+    const ref = $("fin-ref").value.trim();
+    FIN_CLOSING = null;
+    $("fin-dep-form").hidden = true;
+    if (!ref) return toast("Saisissez la référence du bordereau", "err");
     try {
-        await api("/api/finances/deposits", "POST", body);
-        $("fin-amount").value = ""; $("fin-ref").value = ""; $("fin-note").value = "";
-        toast("Versement enregistré", "ok");
-        loadFinances();
+        const c = await api("/api/finances/closing?ref=" + encodeURIComponent(ref));
+        let h = `<div class="rp-minor"><span>Clôture du <b>${frDay(c.day)}</b></span><span>Par <b>${esc(c.created_by)}</b></span>
+            <span>Espèces comptées <b>${fmt(c.counted_cash)}</b></span><span>Écart de caisse <b>${c.diff > 0 ? "+" : ""}${fmt(c.diff)}</b></span>
+            <span>Mobile Money (pas dans l'enveloppe) <b>${fmt(c.momo)}</b></span></div>`;
+        if (c.deposit_id) {
+            h += `<div class="alert-box mt-8">Déjà versée le ${frDay(c.deposit_day)} (${fmt(c.deposited)}, validé par ${esc(c.deposit_by)}).</div>`;
+        } else if (c.blocked) {
+            h += `<div class="alert-box mt-8">${esc(c.blocked)}</div>`;
+        } else {
+            FIN_CLOSING = c;
+            $("fin-amount").value = c.counted_cash;
+            $("fin-note").value = "";
+            $("fin-dep-form").hidden = false;
+            updateDepositGap();
+        }
+        $("fin-closing-info").innerHTML = h;
+    } catch (e) { $("fin-closing-info").innerHTML = `<div class="alert-box">${esc(e.message)}</div>` }
+}
+
+function updateDepositGap() {
+    const box = $("fin-gap");
+    if (!FIN_CLOSING || $("fin-amount").value === "") { box.textContent = ""; box.className = "cash-diff"; return; }
+    const gap = Math.round(+$("fin-amount").value) - FIN_CLOSING.counted_cash;
+    box.textContent = gap === 0 ? "Conforme au bordereau" : "Écart : " + (gap > 0 ? "+" : "") + fmt(gap) + " (remarque obligatoire)";
+    box.className = "cash-diff " + (gap === 0 ? "ok" : "bad");
+}
+
+/* Étape 2 : valider le montant reçu. */
+async function saveDeposit() {
+    if (!FIN_CLOSING) return toast("Recherchez d'abord le bordereau", "err");
+    const body = { reference: FIN_CLOSING.reference, amount: +$("fin-amount").value, note: $("fin-note").value.trim() };
+    if (!(body.amount > 0)) return toast("Indiquez le montant reçu", "err");
+    if (body.amount !== FIN_CLOSING.counted_cash && !body.note) return toast("Montant différent du bordereau : expliquez dans la remarque", "err");
+    if (!confirm(`Valider la réception de ${fmt(body.amount)} pour la clôture du ${frDay(FIN_CLOSING.day)} ?`)) return;
+    try {
+        const d = await api("/api/finances/deposits", "POST", body);
+        toast("Versement validé", "ok");
+        $("fin-ref").value = ""; $("fin-closing-info").innerHTML = ""; $("fin-dep-form").hidden = true; FIN_CLOSING = null;
+        await loadFinances();
+        printDepositReceipt(d.id);
     } catch (e) { toast(e.message, "err") }
 }
 
+function printDepositReceipt(id) {
+    const x = FIN && FIN.deposits.find(d => d.id === id);
+    if (!x) return;
+    const gap = x.counted_cash != null ? x.amount - x.counted_cash : 0;
+    printDoc({
+        title: `${S.shop_name || "Light Pressing"} — Reçu de versement`,
+        subtitle: `${x.reference || ""} · versé le ${frDay(x.day)} à la ${x.destination || "caisse comptabilité"}`,
+        sections: [{ kv: [["Référence du bordereau", x.reference || "—"], ["Clôture du", x.closing_day ? frDay(x.closing_day) : "—"],
+            ["Clôturée par", x.closed_by || "—"], ["Montant du bordereau (F)", x.counted_cash ?? "—"], ["Montant reçu (F)", x.amount],
+            ["Écart (F)", gap], ["Remarque", x.note || "—"], ["Reçu par", x.created_by]] },
+            { heading: "Signatures", kv: [["Remis par (caisse)", " "], ["Reçu par (comptabilité)", " "]] }]
+    });
+}
+
 async function deleteDeposit(id) {
-    if (!confirm("Annuler ce versement ? L'argent est remis dans le solde de la caisse. L'annulation reste dans le journal.")) return;
+    if (!confirm("Annuler ce versement ? La clôture redevient « à verser ». L'annulation reste dans le journal.")) return;
     try { await api("/api/finances/deposits/" + id, "DELETE"); toast("Versement annulé", "ok"); loadFinances(); }
     catch (e) { toast(e.message, "err") }
 }

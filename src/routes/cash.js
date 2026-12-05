@@ -9,6 +9,7 @@
 // Ainsi l'argent compté dans le tiroir correspond toujours à l'attendu.
 // Le rapport de la journée est figé (colonne report) au moment de la clôture.
 const { Router } = require('../router');
+const crypto = require('crypto');
 const { pool, q1, qAll } = require('../db');
 const { fail, DATE_RE, localDate, APP_TZ, hasPermission } = require('../config');
 const { logActivity, getS } = require('../helpers');
@@ -17,6 +18,14 @@ const { auth } = require('../middleware');
 const router = Router();
 const TZ = APP_TZ.replace(/'/g, '');
 const LOCAL_DAY = col => `to_char((${col})::timestamptz AT TIME ZONE '${TZ}', 'YYYY-MM-DD')`;
+
+/* Référence du bordereau : CL-AAMMJJ-XXX (3 caractères sans 0/O ni 1/I/L). */
+const REF_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function closingReference(day) {
+  const b = crypto.randomBytes(3);
+  return `CL-${day.slice(2).replace(/-/g, '')}-` + [...b].map(x => REF_CHARS[x % REF_CHARS.length]).join('');
+}
+const normRef = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /* Dernier jour clôturé (ou null). */
 async function lastClosedDay(db = { query: (s, p) => pool.query(s, p) }) {
@@ -122,7 +131,7 @@ router.get('/history', auth('cash.view'), async (req, res) => {
   const d60 = new Date(); d60.setDate(d60.getDate() - 59);
   const from = DATE_RE.test(req.query.from || '') ? req.query.from : localDate(d60);
   const to = DATE_RE.test(req.query.to || '') ? req.query.to : localDate();
-  res.json(await qAll(`SELECT id, day, expected_cash, counted_cash, diff, cash_in, momo, expenses_cash,
+  res.json(await qAll(`SELECT id, day, reference, expected_cash, counted_cash, diff, cash_in, momo, expenses_cash,
       late_n, late_cash, note, created_at, created_by FROM cash_closings
     WHERE day BETWEEN $1 AND $2 ORDER BY day DESC`, [from, to]));
 });
@@ -138,11 +147,14 @@ router.get('/report/:day', auth('cash.close', 'cash.view'), async (req, res) => 
 });
 
 /* POST /close { day?, counted_cash, note } — une seule clôture par jour, définitive. */
+const isRealDay = (d) => { const t = Date.parse(d + 'T00:00:00Z'); return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === d; };
+
 router.post('/close', auth('cash.close'), async (req, res) => {
   const today = localDate();
   const canView = hasPermission(req.user.role, 'cash.view');
   const day = req.body?.day && canView ? String(req.body.day) : today;
-  if (!DATE_RE.test(day) || day > today) return fail(res, 'Date invalide');
+  // Vraie date du calendrier (pas de 2026-11-31) : le jour sert à la référence du bordereau.
+  if (!DATE_RE.test(day) || day > today || !isRealDay(day)) return fail(res, 'Date invalide');
   const raw = req.body?.counted_cash;
   const counted = Math.round(+raw);
   if (raw === '' || raw == null || !Number.isFinite(counted) || counted < 0 || counted > 1e9)
@@ -170,11 +182,13 @@ router.post('/close', auth('cash.close'), async (req, res) => {
       expenses: { n: s.expenses_n, cash: s.expenses_cash, other: s.expenses_other, byCategory: activity.expensesByCategory },
       activity: { orders: activity.orders, delivered: activity.delivered, credit: activity.credit, readyWaiting: activity.readyWaiting },
     };
+    const reference = closingReference(day);
+    report.reference = reference;
     const { rows: [c] } = await db.query(`INSERT INTO cash_closings(day, expected_cash, counted_cash, diff, cash_in, momo,
-        expenses_cash, late_n, late_cash, note, report, created_at, created_by)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        expenses_cash, late_n, late_cash, note, report, created_at, created_by, reference)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
       [day, s.expected_cash, counted, diff, s.cash, s.momo, s.expenses_cash, s.late.n, s.late.cash, note,
-        JSON.stringify(report), now, req.user.username]);
+        JSON.stringify(report), now, req.user.username, reference]);
     if (p.payments.length) await db.query('UPDATE payments SET closing_day = $1 WHERE id = ANY($2::int[])', [day, p.payments.map(x => x.id)]);
     if (p.expenses.length) await db.query('UPDATE expenses SET closing_day = $1 WHERE id = ANY($2::int[])', [day, p.expenses.map(x => x.id)]);
     await db.query('COMMIT');
@@ -195,3 +209,5 @@ module.exports.isDayClosed = isDayClosed;
 module.exports.lastClosedDay = lastClosedDay;
 module.exports.pending = pending;
 module.exports.summarize = summarize;
+module.exports.normRef = normRef;
+module.exports.LOCAL_DAY = LOCAL_DAY;

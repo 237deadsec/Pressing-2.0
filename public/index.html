@@ -313,7 +313,7 @@
       </div>
     </div>
 
-    <!-- FINANCES : caisse, clôtures, versements, créances -->
+    <!-- FINANCES : tableau de bord, versements par bordereau -->
     <div class="page" id="p-finances">
       <div class="card">
         <div class="card-head"><h2>Finances</h2>
@@ -325,27 +325,33 @@
         <div id="fin-content"></div>
       </div>
       <div class="card mt-16" id="fin-deposit-card" hidden>
-        <h2>Faire un versement</h2>
-        <p class="card-sub">Argent sorti de la caisse (dépôt en banque, remise au gérant…). On verse l'argent d'une journée clôturée : clôturez d'abord la journée.</p>
-        <div class="ex-form">
-          <div class="form-group"><label for="fin-amount">Montant (F)</label><input id="fin-amount" type="number" min="1" step="1" inputmode="numeric"></div>
-          <div class="form-group"><label for="fin-dest">Destination</label><select id="fin-dest"></select></div>
-          <div class="form-group"><label for="fin-ref">Référence (bordereau…)</label><input id="fin-ref" maxlength="100"></div>
-          <div class="form-group"><label for="fin-note">Remarque</label><input id="fin-note" maxlength="300"></div>
-          <button class="btn ex-save" onclick="saveDeposit()">Enregistrer le versement</button>
+        <h2>Valider un versement</h2>
+        <p class="card-sub">La caisse remet l'argent avec le bordereau de clôture. Saisissez la référence imprimée sur le bordereau, vérifiez, puis validez : l'argent entre dans la caisse de la comptabilité.</p>
+        <div class="search-bar" style="margin:0">
+          <input id="fin-ref" maxlength="40" placeholder="Référence du bordereau (ex. CL-261205-K7P)" autocomplete="off" onkeydown="if(event.key==='Enter')findDepositClosing()">
+          <button class="btn btn-sm" onclick="findDepositClosing()">Rechercher</button>
+        </div>
+        <div id="fin-closing-info" class="mt-8"></div>
+        <div id="fin-dep-form" class="mt-8" hidden>
+          <div class="grid3">
+            <div class="form-group"><label for="fin-amount">Montant reçu (F)</label><input id="fin-amount" type="number" min="1" step="1" inputmode="numeric" oninput="updateDepositGap()"></div>
+            <div class="form-group"><label for="fin-note">Remarque (obligatoire s'il y a un écart)</label><input id="fin-note" maxlength="300"></div>
+            <div class="form-group"><label>&nbsp;</label><div id="fin-gap" class="cash-diff"></div></div>
+          </div>
+          <button class="btn" id="fin-validate" onclick="saveDeposit()">Valider le versement</button>
         </div>
       </div>
       <div class="card mt-16">
-        <div class="card-head"><h2>Versements</h2></div>
+        <div class="card-head"><h2>Clôtures à verser</h2></div>
+        <div id="fin-waiting" style="overflow-x:auto"></div>
+      </div>
+      <div class="card mt-16">
+        <div class="card-head"><h2>Versements à la comptabilité</h2></div>
         <div id="fin-deposits" style="overflow-x:auto"></div>
       </div>
       <div class="card mt-16">
         <div class="card-head"><h2>Clôtures</h2></div>
         <div id="fin-closings" style="overflow-x:auto"></div>
-      </div>
-      <div class="card mt-16" id="fin-creances-card" hidden>
-        <div class="card-head"><h2>Créances</h2><button class="btn-o btn-sm" onclick="nav('creances')">Voir toutes les créances</button></div>
-        <div id="fin-creances" style="overflow-x:auto"></div>
       </div>
     </div>
 

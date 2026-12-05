@@ -315,6 +315,17 @@ async function initDBUnlocked() {
     deleted_at TEXT, deleted_by TEXT
   )`)) await q('CREATE INDEX ix_deposits_day ON cash_deposits(day)');
 
+  // Bordereau de versement : chaque clôture porte une référence imprimée sur
+  // son bordereau (CL-AAMMJJ-XXX). Le superviseur ou le gérant la saisit en
+  // recevant l'argent : le versement est rattaché à cette clôture, une seule fois.
+  await addColumn('cash_closings', 'reference', 'TEXT');
+  await q(`UPDATE cash_closings SET reference = 'CL-' || substr(regexp_replace(day, '[^0-9]', '', 'g'), 3, 6) || '-' || translate(upper(substr(md5(id::text || day), 1, 3)), '01', 'XZ')
+    WHERE reference IS NULL`);
+  await addColumn('cash_deposits', 'closing_id', 'INTEGER REFERENCES cash_closings(id)');
+  if (!(await indexExists('ux_deposits_closing'))) {
+    await q('CREATE UNIQUE INDEX ux_deposits_closing ON cash_deposits(closing_id) WHERE deleted_at IS NULL AND closing_id IS NOT NULL');
+  }
+
   // P4.8 — relances des commandes prêtes non retirées (WhatsApp ou notification).
   if (await createTable('order_reminders', `CREATE TABLE order_reminders(
     id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),

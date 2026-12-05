@@ -27,7 +27,7 @@ const EXPENSE_CATEGORIES = ['Produits de lavage', 'Électricité', 'Eau', 'Loyer
   'Transport', 'Entretien / réparations', 'Fournitures', 'Autre'];
 const EXPENSE_METHODS = ['Espèces', 'Mobile Money', 'Virement'];
 // Versements : où part l'argent sorti de la caisse
-const DEPOSIT_DESTINATIONS = ['Banque', 'Mobile Money', 'Remis au gérant', 'Autre'];
+const DEPOSIT_DESTINATIONS = ['Caisse comptabilité'];
 
 const TRANSITIONS = {
   depose: ['traitement'], traitement: ['pret'], pret: ['livre'], livre: [], annule: []
@@ -78,7 +78,7 @@ const DEFAULT_PERMISSIONS = {
     'expenses.view': true, 'expenses.create': true, 'expenses.manage': false,
     'cash.close': true, 'cash.view': true,
     'debts.create': true,
-    'finances.view': true, 'deposits.manage': false
+    'finances.view': true, 'deposits.manage': true
   },
   gerant: {
     'orders.create': true, 'orders.view': true, 'orders.edit': true,
