@@ -72,7 +72,15 @@ test('API : paiement reçu pendant une coupure, saisi avec son heure réelle', a
   expect(p.entered_at).toBeTruthy();
 
   // Facture déjà remise : seul le gérant peut encore modifier la commande.
-  await loginAs(page, 'superviseur');
+  // Compte superviseur dédié : flows.spec.js a besoin du compte « superviseur » vierge.
+  await loginAs(page, 'gerant');
+  await page.request.post('/api/users', { data: { username: 'sup.facture', name: 'Sup Facture', role: 'superviseur', password: 'Init-2026' } });
+  let lr = await page.request.post('/api/login', { data: { username: 'sup.facture', password: 'Sup-Facture-2026' } });
+  if (!lr.ok()) {
+    lr = await page.request.post('/api/login', { data: { username: 'sup.facture', password: 'Init-2026' } });
+    expect(lr.ok()).toBeTruthy();
+    expect((await page.request.post('/api/password', { data: { current: 'Init-2026', password: 'Sup-Facture-2026' } })).ok()).toBeTruthy();
+  }
   const inv = await api(page, 'POST', '/api/orders', { client: 'Facture Figée', payment: 'Crédit', invoice: true, type: 'article', items: [{ id: item, qty: 1 }] });
   const ed = await page.request.put(`/api/orders/${inv.id}`, { data: { items: [{ id: item, qty: 5 }] } });
   expect(ed.status()).toBe(409);
