@@ -147,11 +147,14 @@ router.get('/report/:day', auth('cash.close', 'cash.view'), async (req, res) => 
 });
 
 /* POST /close { day?, counted_cash, note } — une seule clôture par jour, définitive. */
+const isRealDay = (d) => { const t = Date.parse(d + 'T00:00:00Z'); return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === d; };
+
 router.post('/close', auth('cash.close'), async (req, res) => {
   const today = localDate();
   const canView = hasPermission(req.user.role, 'cash.view');
   const day = req.body?.day && canView ? String(req.body.day) : today;
-  if (!DATE_RE.test(day) || day > today) return fail(res, 'Date invalide');
+  // Vraie date du calendrier (pas de 2026-11-31) : le jour sert à la référence du bordereau.
+  if (!DATE_RE.test(day) || day > today || !isRealDay(day)) return fail(res, 'Date invalide');
   const raw = req.body?.counted_cash;
   const counted = Math.round(+raw);
   if (raw === '' || raw == null || !Number.isFinite(counted) || counted < 0 || counted > 1e9)
