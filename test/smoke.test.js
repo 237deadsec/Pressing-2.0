@@ -447,6 +447,25 @@ describe('base vierge', () => {
     ok(await gerant('POST', '/api/finances/deposits', { reference: c.reference, amount: c.counted_cash - 10, note: 'pièce manquante' }));
     r = await gerant('GET', '/api/activity-log?action=create_deposit');
     assert.equal(r.data.total, 2);
+
+    // Ancien circuit : une clôture déjà soldée par un versement saisi sans bordereau
+    // n'est plus proposée (pas de double versement) ; une clôture à 0 F n'a rien à verser.
+    const before = (await gerant('GET', '/api/finances')).data.to_deposit.cash;
+    const mk = (day, counted, ref) => sql(name, `INSERT INTO cash_closings(day, expected_cash, counted_cash, diff, created_at, created_by, reference)
+      VALUES($1,$2,$2,0,now()::text,'caissier',$3)`, [day, counted, ref]);
+    await mk('2026-01-05', 700, 'CL-260105-OLD');
+    await mk('2026-01-20', 0, 'CL-260120-NUL');
+    await sql(name, `INSERT INTO cash_deposits(day, amount, destination, created_at, created_by) VALUES('2026-01-10', 700, 'Banque', now()::text, 'gerant')`);
+    r = await gerant('GET', '/api/finances?from=2026-01-01&to=2030-01-01');
+    assert.ok(!r.data.to_deposit.closings.some((x) => ['CL-260105-OLD', 'CL-260120-NUL'].includes(x.reference)));
+    assert.equal(r.data.to_deposit.cash, before, 'clôture soldée par l\'ancien versement : total inchangé');
+    assert.equal(r.data.closings.find((x) => x.reference === 'CL-260105-OLD').legacy, true);
+    for (const ref of ['CL-260105-OLD', 'CL-260120-NUL']) {
+      r = await gerant('GET', '/api/finances/closing?ref=' + ref);
+      ok(r);
+      assert.ok(r.data.blocked, ref + ' signalée comme non versable');
+      assert.equal((await gerant('POST', '/api/finances/deposits', { reference: ref, amount: 700, note: 'x' })).status, 409, ref);
+    }
   });
 
   test('relances des commandes prêtes non retirées (P4.8)', async () => {

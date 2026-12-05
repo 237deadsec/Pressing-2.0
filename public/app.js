@@ -2665,7 +2665,7 @@ async function loadFinances() {
         const canCash = pageAllowed("cash") && hasPerm("cash.view");
         d.closings.forEach(x => {
             const day = canCash ? `<a href="#" onclick="openClosing('${esc(x.day)}');return false">${frDay(x.day)}</a>` : frDay(x.day);
-            const dep = x.deposit_id ? `${frDay(x.deposit_day)} · ${esc(x.deposit_by)}` : '<span style="color:var(--warn)">À verser</span>';
+            const dep = x.deposit_id ? `${frDay(x.deposit_day)} · ${esc(x.deposit_by)}` : x.legacy ? '<span style="color:var(--ink-3)">Ancien versement</span>' : !(x.counted_cash > 0) ? '<span style="color:var(--ink-3)">Rien à verser</span>' : '<span style="color:var(--warn)">À verser</span>';
             k += `<tr><td style="white-space:nowrap">${day}</td><td><code>${esc(x.reference || "")}</code></td><td>${esc(x.created_by)}</td><td class="text-right">${fmt(x.expected_cash)}</td><td class="text-right">${fmt(x.counted_cash)}</td><td class="text-right" style="color:${x.diff === 0 ? "inherit" : "var(--danger)"}" title="${esc(x.note || "")}">${x.diff > 0 ? "+" : ""}${fmt(x.diff)}</td><td class="text-right">${fmt(x.momo)}</td><td style="white-space:nowrap">${dep}</td></tr>`;
         });
         $("fin-closings").innerHTML = k + "</tbody></table>";
@@ -2697,6 +2697,8 @@ async function findDepositClosing() {
             <span>Mobile Money (pas dans l'enveloppe) <b>${fmt(c.momo)}</b></span></div>`;
         if (c.deposit_id) {
             h += `<div class="alert-box mt-8">Déjà versée le ${frDay(c.deposit_day)} (${fmt(c.deposited)}, validé par ${esc(c.deposit_by)}).</div>`;
+        } else if (c.blocked) {
+            h += `<div class="alert-box mt-8">${esc(c.blocked)}</div>`;
         } else {
             FIN_CLOSING = c;
             $("fin-amount").value = c.counted_cash;
