@@ -1,6 +1,6 @@
 const { Router } = require('../router');
 const { pool, q1, qAll } = require('../db');
-const { fail, PAYMENT_METHODS } = require('../config');
+const { fail, PAYMENT_METHODS, APP_TZ } = require('../config');
 const { orderWithPayments, logActivity, issueInvoice } = require('../helpers');
 const { auth } = require('../middleware');
 
@@ -22,6 +22,7 @@ async function addPayment(user, orderId, rawAmount, method, off = {}) {
   }
   const warnings = [];
   const at = off.at ? offlineTime(off.at) : null;
+  if (off.manual && !at) throw new OpError('Date du paiement invalide : ni dans le futur, ni plus de 7 jours en arrière');
   await warnClosedDay(at, warnings);
   // Verrou sur la commande : deux encaissements simultanés ne peuvent pas
   // dépasser le solde.
@@ -37,8 +38,8 @@ async function addPayment(user, orderId, rawAmount, method, off = {}) {
     if (balance <= 0) throw new OpError('Commande déjà intégralement réglée');
     actual = Math.min(amount, balance);
     const when = (at || new Date()).toISOString();
-    await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by,client_uuid) VALUES($1,$2,$3,$4,$5,$6)',
-      [o.id, actual, method, when, user.username, uuid]);
+    await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by,client_uuid,entered_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [o.id, actual, method, when, user.username, uuid, at ? new Date().toISOString() : null]);
     // Chaque encaissement : la facture existe (créée au premier paiement).
     await issueInvoice(db, o.id, when);
     await db.query('COMMIT');
@@ -50,7 +51,8 @@ async function addPayment(user, orderId, rawAmount, method, off = {}) {
     }
     throw e;
   } finally { db.release(); }
-  logActivity(user, 'payment', 'order', o.id, `${o.code} — ${actual} FCFA (${method})${at ? ' (saisie hors ligne)' : ''}`);
+  const late = off.manual ? ` (payé le ${at.toLocaleString('fr-FR', { timeZone: APP_TZ })}, saisi après coupure)` : at ? ' (saisie hors ligne)' : '';
+  logActivity(user, 'payment', 'order', o.id, `${o.code} — ${actual} FCFA (${method})${late}`);
   return { order: await orderWithPayments(o.id), actual, duplicate: false, warnings };
 }
 
@@ -58,8 +60,13 @@ async function addPayment(user, orderId, rawAmount, method, off = {}) {
 router.post('/:id/pay', auth('payments.create'), async (req, res) => {
   const { OpError } = require('./orders');
   try {
-    const r = await addPayment(req.user, +req.params.id, req.body?.amount, req.body?.method, { uuid: req.body?.client_uuid });
-    res.json(r.order);
+    // paid_at : paiement reçu pendant une coupure de courant (« Payé comptant » tamponné
+    // sur la facture papier), saisi au retour du courant avec son heure réelle. Si la
+    // journée est déjà clôturée, il entre dans la prochaine clôture, signalé en retard.
+    const b = req.body || {};
+    const manual = b.paid_at ? { at: b.paid_at, manual: true } : {};
+    const r = await addPayment(req.user, +req.params.id, b.amount, b.method, { uuid: b.client_uuid, ...manual });
+    res.json({ ...r.order, warnings: r.warnings || [] });
   } catch (e) {
     if (e instanceof OpError) return fail(res, e.message, e.status);
     throw e;

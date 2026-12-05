@@ -305,6 +305,8 @@
     const P = perms();
     const o = findOrder(rawId);
     if (!o) throw new Error('Commande non disponible hors ligne');
+    // Paiement reçu pendant une coupure, saisi plus tard : on garde son heure réelle.
+    const paidAt = kind === 'pay' && fields.paid_at && !isNaN(Date.parse(fields.paid_at)) ? new Date(fields.paid_at).toISOString() : null;
     if (kind === 'pay') {
       if (!P['payments.create']) throw new Error('Accès refusé');
       const amount = Math.round(+fields.amount);
@@ -326,7 +328,7 @@
       fields = { status: st, note: String(fields.note || '').slice(0, 300) || null };
     }
     const ref = o.local ? { order_uuid: o.uuid } : { order_id: o.id, order_uuid: o.client_uuid || undefined };
-    await enqueue(Object.assign({ id: forcedId || uuid(), kind, at: new Date().toISOString(), by: user().username,
+    await enqueue(Object.assign({ id: forcedId || uuid(), kind, at: paidAt || new Date().toISOString(), by: user().username,
       label: o.code + (kind === 'pay' ? ' — encaissement ' + fields.amount + ' F' : ' — ' + fields.status) }, ref, fields));
     return findOrder(o.id);
   }

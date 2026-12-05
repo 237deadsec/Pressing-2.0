@@ -296,6 +296,9 @@ async function initDBUnlocked() {
     note TEXT DEFAULT '', report TEXT, created_at TEXT NOT NULL, created_by TEXT NOT NULL
   )`);
   await addColumn('payments', 'closing_day', 'TEXT');
+  // Paiement saisi après coup (coupure de courant, hors ligne) : created_at = heure
+  // réelle du paiement, entered_at = heure de la saisie dans l'appli.
+  await addColumn('payments', 'entered_at', 'TEXT');
   await addColumn('expenses', 'closing_day', 'TEXT');
   await createIndex('ix_payments_open', 'payments', 'closing_day');
   // Lectures par commande et par client (fiche commande, listes, créances).

@@ -249,7 +249,9 @@ async function createOrder(u, b, off = {}) {
       paidNow = acompte;
     }
     // Encaissé à la caisse : la facture existe tout de suite (liste des factures, impression).
-    if (paidNow > 0) await issueInvoice(client, orderId, now);
+    // Décision du 2026-12-05 (PDG) : la caissière peut aussi sortir la facture dès le
+    // dépôt, même sans paiement (b.invoice) ; elle montre alors Avance et Reste à payer.
+    if (paidNow > 0 || b.invoice) await issueInvoice(client, orderId, now);
 
     await client.query('COMMIT');
     logActivity(u, 'create_order', 'order', orderId, `${code}${service === 'repassage' ? ' (repassage)' : ''} — ${name} — ${total} FCFA${at ? ' (saisie hors ligne)' : ''}`);
@@ -286,7 +288,7 @@ router.get('/', auth('orders.view'), async (req, res) => {
   let n = 0;
   if (status && status !== 'all' && STATUSES.includes(status)) { w.push(`status=$${++n}`); a.push(status); }
   if (service === 'repassage' || service === 'nettoyage') { w.push(`service=$${++n}`); a.push(service); }
-  if (search) { w.push(`(code ILIKE $${++n} OR client_name ILIKE $${n} OR phone ILIKE $${n})`); a.push(`%${search}%`); }
+  if (search) { w.push(`(code ILIKE $${++n} OR client_name ILIKE $${n} OR phone ILIKE $${n} OR invoice_no ILIKE $${n})`); a.push(`%${search}%`); }
   if (DATE_RE.test(from || '')) { w.push(`day >= $${++n}`); a.push(from); }
   if (DATE_RE.test(to || '')) { w.push(`day <= $${++n}`); a.push(to); }
   const limit = 50, offset = (Math.min(1e6, Math.max(1, parseInt(page, 10) || 1)) - 1) * limit;
@@ -307,6 +309,33 @@ router.get('/', auth('orders.view'), async (req, res) => {
   res.json({ orders: rows, total: total.c, page: +page, pages: Math.ceil(total.c / limit) });
 });
 
+// POST /api/orders/:id/invoice — établir la facture d'une commande, même non payée.
+// Un seul numéro FAC par commande : si elle existe déjà, on la renvoie telle quelle
+// (la réimpression montre l'avance et le reste à payer à jour).
+// Réponse = fiche complète de la commande : il faut le droit de la voir, en plus du
+// droit d'encaisser ou de saisir des commandes.
+router.post('/:id/invoice', auth('orders.view'), async (req, res) => {
+  if (!hasPermission(req.user.role, 'orders.create') && !hasPermission(req.user.role, 'payments.create'))
+    return fail(res, 'Accès refusé', 403);
+  const id = +req.params.id;
+  const db = await pool.connect();
+  let o, no;
+  try {
+    await db.query('BEGIN');
+    o = (await db.query('SELECT id, code, status, kind, invoice_no FROM orders WHERE id=$1', [id])).rows[0];
+    if (o && o.kind !== 'dette' && o.status !== 'annule') no = await issueInvoice(db, id, new Date().toISOString());
+    await db.query('COMMIT');
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { db.release(); }
+  if (!o) return fail(res, 'Commande introuvable', 404);
+  if (o.kind === 'dette') return fail(res, "Une dette du cahier n'a pas de facture");
+  if (o.status === 'annule') return fail(res, 'Commande annulée : pas de facture');
+  if (!o.invoice_no) logActivity(req.user, 'invoice', 'order', id, `${o.code} — facture ${no} établie`);
+  res.json(await withPortal(req, await orderWithPayments(id)));
+});
+
 // GET /api/orders/:id — single order
 router.get('/:id', auth('orders.view'), async (req, res) => {
   const o = await orderWithPayments(+req.params.id);
@@ -322,6 +351,10 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
   // Journée clôturée : seul le gérant peut encore corriger une commande (tracé au journal).
   if (req.user.role !== 'gerant' && await isDayClosed(o.day))
     return fail(res, `Journée du ${o.day} clôturée : seul le gérant peut modifier cette commande`, 409);
+  // Facture déjà remise au client : son contenu ne change plus, sauf correction du gérant
+  // (tracée au journal ; la facture doit alors être réimprimée).
+  if (o.invoice_no && req.user.role !== 'gerant')
+    return fail(res, `Facture ${o.invoice_no} déjà émise : seul le gérant peut modifier cette commande`, 409);
 
   const b = req.body || {};
   const u = req.user;
