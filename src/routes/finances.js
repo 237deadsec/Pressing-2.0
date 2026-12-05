@@ -1,100 +1,138 @@
-// Onglet Finances : où est l'argent de la boutique.
+// Onglet Finances : tableau de bord de l'argent de la boutique, et versements.
 //
-// Espèces en caisse = argent des clôtures pas encore versé
-//                   + espèces encaissées depuis la dernière clôture (moins les dépenses en espèces).
-// L'argent d'une clôture est celui qui a été COMPTÉ (counted_cash), pas l'attendu :
-// l'écart éventuel est déjà expliqué dans la clôture.
-// Un versement (banque, gérant…) se prend sur l'argent clôturé : on clôture
-// la journée, puis on verse. Ainsi une clôture n'a jamais d'écart à cause
-// d'un versement et le solde ne compte jamais deux fois le même billet.
+// Circuit de l'argent (demande d'Obam, 05/12/2026) :
+//   1. la caisse clôture sa journée : la clôture porte une référence
+//      (CL-AAMMJJ-XXX) imprimée sur le bordereau de versement ;
+//   2. elle remet l'argent compté et le bordereau au superviseur ou au gérant ;
+//   3. celui-ci saisit la référence du bordereau, vérifie la clôture affichée,
+//      indique le montant reçu et valide : l'argent entre dans la caisse de la
+//      comptabilité. Un versement par clôture, daté du jour de la remise.
+//
+// Espèces encore à la boutique = espèces des clôtures pas encore versées
+//   + espèces reçues depuis la dernière clôture (moins les dépenses en espèces).
 const { Router } = require('../router');
 const { pool, q1, qAll } = require('../db');
-const { fail, DATE_RE, localDate, DEPOSIT_DESTINATIONS } = require('../config');
+const { fail, DATE_RE, localDate } = require('../config');
 const { logActivity } = require('../helpers');
 const { auth } = require('../middleware');
-const { pending, summarize, lastClosedDay } = require('./cash');
+const { pending, summarize, lastClosedDay, normRef, LOCAL_DAY } = require('./cash');
 
 const router = Router();
 const MAX_AMOUNT = 100_000_000;
+const DESTINATION = 'Caisse comptabilité';
+const LATE_DAYS = 1; // une clôture non versée le lendemain est signalée en retard
 
-/* Argent clôturé et pas encore versé. `db` : client d'une transaction en cours. */
-async function closedNotDeposited(db) {
-  const run = (s) => (db ? db.query(s) : pool.query(s)).then(r => r.rows[0]);
-  const c = await run('SELECT COALESCE(SUM(counted_cash), 0)::bigint v, COUNT(*)::int n FROM cash_closings');
-  const d = await run('SELECT COALESCE(SUM(amount), 0)::bigint v FROM cash_deposits WHERE deleted_at IS NULL');
-  return { counted: Number(c.v), closings: c.n, deposited: Number(d.v), available: Number(c.v) - Number(d.v) };
-}
+const CA_SQL = `COALESCE(SUM(total) FILTER (WHERE status <> 'annule' AND kind <> 'dette'), 0)::bigint`;
 
-/* GET /?from&to — position de caisse + clôtures et versements de la période (30 jours par défaut). */
+/* Clôtures sans versement (actif) rattaché. */
+const pendingClosings = (db = pool) => db.query(`SELECT c.id, c.day, c.reference, c.counted_cash, c.momo, c.diff, c.created_by, c.created_at
+    FROM cash_closings c
+    WHERE NOT EXISTS (SELECT 1 FROM cash_deposits d WHERE d.closing_id = c.id AND d.deleted_at IS NULL)
+    ORDER BY c.day`).then(r => r.rows);
+
+/* GET /?from&to — tableau de bord + clôtures et versements de la période (30 jours par défaut). */
 router.get('/', auth('finances.view'), async (req, res) => {
   const today = localDate();
   const d30 = new Date(); d30.setDate(d30.getDate() - 29);
   const from = DATE_RE.test(req.query.from || '') ? req.query.from : localDate(d30);
   const to = DATE_RE.test(req.query.to || '') ? req.query.to : today;
   if (from > to) return fail(res, 'Période invalide');
+  const month = today.slice(0, 7) + '-01';
 
-  const safe = await closedNotDeposited();
-  const open = summarize(today, await pending(today));
-  const closings = await qAll(`SELECT id, day, expected_cash, counted_cash, diff, cash_in, momo, expenses_cash,
-      note, created_at, created_by FROM cash_closings WHERE day BETWEEN $1 AND $2 ORDER BY day DESC`, [from, to]);
-  const deposits = await qAll(`SELECT id, day, amount, destination, reference, note, created_at, created_by
-      FROM cash_deposits WHERE deleted_at IS NULL AND day BETWEEN $1 AND $2 ORDER BY day DESC, id DESC`, [from, to]);
+  const [ca, paid, open, waiting, legacy, closings, deposits, last] = await Promise.all([
+    q1(`SELECT ${CA_SQL.replace("status <> 'annule'", "day = $1 AND status <> 'annule'")} ca_today,
+        ${CA_SQL.replace("status <> 'annule'", "day >= $2 AND status <> 'annule'")} ca_month,
+        ${CA_SQL.replace("status <> 'annule'", "day BETWEEN $3 AND $4 AND status <> 'annule'")} ca_period,
+        ${CA_SQL} ca_total,
+        COUNT(*) FILTER (WHERE day = $1 AND status <> 'annule' AND kind <> 'dette')::int today_n
+      FROM orders`, [today, month, from, to]),
+    q1(`SELECT COALESCE(SUM(amount) FILTER (WHERE method = 'Espèces'), 0)::int cash,
+        COALESCE(SUM(amount) FILTER (WHERE method <> 'Espèces'), 0)::int momo
+      FROM payments WHERE ${LOCAL_DAY('created_at')} = $1`, [today]),
+    pending(today).then(p => summarize(today, p)),
+    pendingClosings(),
+    q1(`SELECT COALESCE(SUM(amount), 0)::int v, COUNT(*)::int n FROM cash_deposits WHERE deleted_at IS NULL AND closing_id IS NULL`),
+    qAll(`SELECT c.id, c.day, c.reference, c.expected_cash, c.counted_cash, c.diff, c.cash_in, c.momo, c.expenses_cash,
+        c.note, c.created_at, c.created_by, d.id deposit_id, d.amount deposited, d.day deposit_day, d.created_by deposit_by
+      FROM cash_closings c LEFT JOIN cash_deposits d ON d.closing_id = c.id AND d.deleted_at IS NULL
+      WHERE c.day BETWEEN $1 AND $2 ORDER BY c.day DESC`, [from, to]),
+    qAll(`SELECT d.id, d.day, d.amount, d.destination, d.note, d.created_at, d.created_by,
+        c.day closing_day, c.reference, c.counted_cash, c.created_by closed_by
+      FROM cash_deposits d LEFT JOIN cash_closings c ON c.id = d.closing_id
+      WHERE d.deleted_at IS NULL AND d.day BETWEEN $1 AND $2 ORDER BY d.day DESC, d.id DESC`, [from, to]),
+    lastClosedDay(),
+  ]);
+
+  const lateLimit = new Date(); lateLimit.setDate(lateLimit.getDate() - LATE_DAYS);
+  const lateDay = localDate(lateLimit);
+  // Anciens versements saisis sans bordereau (avant le 05/12) : ils réduisent aussi l'argent à verser.
+  const waitingCash = Math.max(0, waiting.reduce((s, c) => s + c.counted_cash, 0) - legacy.v);
   const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
   res.json({
-    today, from, to,
-    last_closed: await lastClosedDay(),
-    cash: {
-      closed_available: safe.available,   // clôturé, pas encore versé
-      open_cash_in: open.cash,            // espèces reçues depuis la dernière clôture
-      open_expenses_cash: open.expenses_cash,
-      open_expected: open.expected_cash,
-      open_momo: open.momo,
-      in_till: safe.available + open.expected_cash,
-      deposited_total: safe.deposited,
+    today, from, to, last_closed: last,
+    ca: { today: Number(ca.ca_today), today_n: ca.today_n, month: Number(ca.ca_month), period: Number(ca.ca_period), total: Number(ca.ca_total) },
+    paid_today: paid,
+    open: { cash_in: open.cash, expenses_cash: open.expenses_cash, expected: open.expected_cash, momo: open.momo },
+    to_deposit: {
+      n: waiting.length, cash: waitingCash,
+      late_n: waiting.filter(c => c.day < lateDay).length,
+      closings: waiting.map(c => ({ ...c, late: c.day < lateDay })),
     },
+    in_shop: waitingCash + open.expected_cash,
     period: {
-      closings_n: closings.length,
-      cash_in: sum(closings, 'cash_in'), momo: sum(closings, 'momo'),
-      expenses_cash: sum(closings, 'expenses_cash'),
+      closings_n: closings.length, cash_in: sum(closings, 'cash_in'), momo: sum(closings, 'momo'),
       counted: sum(closings, 'counted_cash'), diff: sum(closings, 'diff'),
       deposits: sum(deposits, 'amount'), deposits_n: deposits.length,
     },
-    closings, deposits,
-    destinations: DEPOSIT_DESTINATIONS,
+    closings, deposits, destination: DESTINATION,
   });
 });
 
-/* POST /deposits { amount, destination, reference?, note? } — versement du jour. */
+/* GET /closing?ref= — clôture correspondant à la référence d'un bordereau. */
+router.get('/closing', auth('deposits.manage'), async (req, res) => {
+  const ref = normRef(req.query.ref);
+  if (ref.length < 6) return fail(res, 'Référence du bordereau requise');
+  const c = await q1(`SELECT c.id, c.day, c.reference, c.expected_cash, c.counted_cash, c.diff, c.momo, c.note, c.created_by, c.created_at,
+      d.id deposit_id, d.amount deposited, d.day deposit_day, d.created_by deposit_by
+    FROM cash_closings c LEFT JOIN cash_deposits d ON d.closing_id = c.id AND d.deleted_at IS NULL
+    WHERE regexp_replace(upper(c.reference), '[^A-Z0-9]', '', 'g') = $1`, [ref]);
+  if (!c) return fail(res, 'Aucune clôture avec cette référence. Vérifiez le bordereau.', 404);
+  res.json(c);
+});
+
+/* POST /deposits { reference, amount, note? } — versement d'une clôture à la caisse comptabilité. */
 router.post('/deposits', auth('deposits.manage'), async (req, res) => {
   const b = req.body || {};
+  const ref = normRef(b.reference);
   const amount = Math.round(+b.amount);
-  const destination = String(b.destination || '');
-  const reference = String(b.reference || '').trim().slice(0, 100);
   const note = String(b.note || '').trim().slice(0, 300);
+  if (ref.length < 6) return fail(res, 'Saisissez la référence du bordereau de clôture');
   if (!(amount > 0) || amount > MAX_AMOUNT) return fail(res, 'Montant invalide');
-  if (!DEPOSIT_DESTINATIONS.includes(destination)) return fail(res, 'Destination invalide');
-  if (destination === 'Autre' && !note) return fail(res, 'Précisez où va l\'argent dans la remarque');
 
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
-    // Même verrou que la clôture : un versement ne croise ni une clôture ni un autre versement.
     await db.query('SELECT pg_advisory_xact_lock(7270012)');
-    const safe = await closedNotDeposited(db);
-    if (amount > safe.available) {
+    const { rows: [c] } = await db.query(`SELECT id, day, reference, counted_cash, created_by FROM cash_closings
+      WHERE regexp_replace(upper(reference), '[^A-Z0-9]', '', 'g') = $1`, [ref]);
+    if (!c) { await db.query('ROLLBACK'); return fail(res, 'Aucune clôture avec cette référence. Vérifiez le bordereau.', 404); }
+    const { rows: [dup] } = await db.query('SELECT day, created_by FROM cash_deposits WHERE closing_id = $1 AND deleted_at IS NULL', [c.id]);
+    if (dup) { await db.query('ROLLBACK'); return fail(res, `La clôture du ${c.day} a déjà été versée le ${dup.day} (validé par ${dup.created_by})`, 409); }
+    if (amount !== c.counted_cash && !note) {
       await db.query('ROLLBACK');
-      return fail(res, safe.available > 0
-        ? `Il n'y a que ${safe.available.toLocaleString('fr-FR')} F d'argent clôturé à verser. Clôturez d'abord la journée pour verser l'argent du jour.`
-        : 'Aucun argent clôturé à verser. Clôturez d\'abord la journée.', 409);
+      return fail(res, `Le bordereau indique ${c.counted_cash.toLocaleString('fr-FR')} F : expliquez la différence dans la remarque`);
     }
-    const { rows: [d] } = await db.query(`INSERT INTO cash_deposits(day, amount, destination, reference, note, created_at, created_by)
-      VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [localDate(), amount, destination, reference, note, new Date().toISOString(), req.user.username]);
+    const { rows: [d] } = await db.query(`INSERT INTO cash_deposits(day, amount, destination, reference, note, created_at, created_by, closing_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [localDate(), amount, DESTINATION, c.reference, note, new Date().toISOString(), req.user.username, c.id]);
     await db.query('COMMIT');
-    logActivity(req.user, 'create_deposit', 'deposit', d.id, `${d.amount} F → ${d.destination}${reference ? ' (réf. ' + reference + ')' : ''}`);
-    res.json(d);
+    const gap = amount - c.counted_cash;
+    logActivity(req.user, 'create_deposit', 'deposit', d.id,
+      `${c.reference} (clôture du ${c.day} par ${c.created_by}) : ${amount} F reçus${gap ? `, écart ${gap > 0 ? '+' : ''}${gap} F — ${note}` : ''}`);
+    res.json({ ...d, closing_day: c.day, counted_cash: c.counted_cash });
   } catch (e) {
     await db.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505') return fail(res, 'Cette clôture a déjà été versée', 409);
     throw e;
   } finally {
     db.release();
@@ -106,7 +144,7 @@ router.delete('/deposits/:id', auth('deposits.manage'), async (req, res) => {
   const d = await q1(`UPDATE cash_deposits SET deleted_at=$1, deleted_by=$2
     WHERE id=$3 AND deleted_at IS NULL RETURNING *`, [new Date().toISOString(), req.user.username, +req.params.id || 0]);
   if (!d) return fail(res, 'Versement introuvable', 404);
-  logActivity(req.user, 'delete_deposit', 'deposit', d.id, `${d.amount} F → ${d.destination} (saisi par ${d.created_by} le ${d.day})`);
+  logActivity(req.user, 'delete_deposit', 'deposit', d.id, `${d.reference || ''} ${d.amount} F (validé par ${d.created_by} le ${d.day})`);
   res.json({ ok: true });
 });
 

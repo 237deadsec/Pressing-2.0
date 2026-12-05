@@ -286,6 +286,7 @@ button.kpi { cursor: pointer }
 .badge-depose { color: var(--st-depose); background: color-mix(in srgb, var(--st-depose) 13%, transparent) }
 .badge-traitement { color: var(--warning); background: var(--warning-soft) }
 .badge-pret { color: var(--st-pret); background: var(--success-soft) }
+.badge-danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 13%, transparent) }
 .badge-livre { color: var(--ink-2); background: var(--neutral-soft) }
 .badge-annule { color: var(--danger); background: var(--danger-soft) }
 
