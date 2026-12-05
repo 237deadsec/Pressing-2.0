@@ -155,14 +155,17 @@
 
           <div class="pos-opts">
             <div class="form-group"><label>Paiement *</label>
-              <select id="o-payment"><option>Espèces</option><option>Mobile Money</option><option>Crédit</option></select>
+              <select id="o-payment"><option>Espèces</option><option>Mobile Money</option><option value="Crédit">Avance (reste à payer au retrait)</option></select>
             </div>
             <div class="form-group"><label>Date de retrait</label><input id="o-promise" type="date"></div>
+            <div class="form-group"><label>Imprimer</label>
+              <select id="o-print"><option value="bon">Bon de dépôt</option><option value="facture">Facture</option><option value="both">Bon + facture</option></select>
+            </div>
 
-            <!-- Acompte (visible si Crédit) -->
+            <!-- Avance (visible si paiement « Avance », valeur interne « Crédit ») -->
             <div id="acompte-section" class="hidden">
               <div class="grid2">
-                <div class="form-group"><label>Acompte (FCFA)</label><input id="o-acompte" type="number" min="0" value="0"></div>
+                <div class="form-group"><label>Avance versée (FCFA)</label><input id="o-acompte" type="number" min="0" value="0"></div>
                 <div class="form-group"><label>Règlement</label>
                   <select id="o-acompte-method"><option>Espèces</option><option>Mobile Money</option></select>
                 </div>
@@ -248,7 +251,7 @@
           <button class="btn btn-sm" onclick="invoicesPage=1;loadInvoices()">Rechercher</button>
         </div>
         <div id="inv-summary" style="color:var(--txt2);font-size:.85rem;margin-bottom:8px"></div>
-        <div style="overflow-x:auto"><table><thead><tr><th>N° facture</th><th>Date</th><th>Commande</th><th>Client</th><th class="text-right">Montant</th><th class="text-right">Reste</th><th></th></tr></thead><tbody id="invoices-body"></tbody></table></div>
+        <div style="overflow-x:auto"><table><thead><tr><th>N° facture</th><th>Date</th><th>Commande</th><th>Client</th><th class="text-right">Montant</th><th class="text-right">Reste à payer</th><th></th></tr></thead><tbody id="invoices-body"></tbody></table></div>
         <div id="invoices-pag" class="flex gap-8 items-center" style="justify-content:center;margin-top:10px"></div>
       </div>
     </div>

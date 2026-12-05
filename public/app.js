@@ -743,6 +743,9 @@ document.addEventListener("input", t => {
 $("o-payment").addEventListener("change", t => {
     $("acompte-section").classList.toggle("hidden", "Crédit" !== t.target.value)
 });
+// Choix de l'impression après validation (bon, facture ou les deux), retenu sur ce poste.
+$("o-print").value = localStorage.getItem("pp_print_choice") || "bon";
+$("o-print").addEventListener("change", t => localStorage.setItem("pp_print_choice", t.target.value));
 
 
 /* ══════ SECTION 7 : COMMANDE — CRÉATION & SOUMISSION ════════════ */
@@ -779,6 +782,8 @@ async function submitOrder() {
                 acompte: parseInt($("o-acompte")?.value) || 0,
                 acompte_method: $("o-acompte-method")?.value || "Espèces",
                 express: "article" === orderType && EXPRESS,
+                // Facture demandée dès le dépôt : numéro FAC attribué même sans paiement.
+                invoice: "bon" !== $("o-print").value,
                 service: SERVICE,
                 stained: "repassage" === SERVICE && !!$("o-stained")?.checked
             },
@@ -789,7 +794,7 @@ async function submitOrder() {
                 method: "POST",
                 body: JSON.stringify(e)
             }));
-        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), EXPRESS && setExpress(false), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", $("o-stained") && ($("o-stained").checked = !1), "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), showReceipt(a, "depot", { justCreated: true })
+        toast("Commande " + a.code + " créée !", "ok"), CART = [], sessionStorage.removeItem("pp_cart"), EXPRESS && setExpress(false), renderCart(), $("o-client").value = "", $("o-phone").value = "", $("o-discount").value = "0", $("o-disc-reason").value = "", $("o-acompte").value = "0", $("o-stained") && ($("o-stained").checked = !1), "kilo" === orderType && ($("o-weight").value = "", $("o-kitems").value = ""), afterOrderPrint(a, $("o-print").value)
     } catch (t) {
         toast(t.message, "err")
     }
@@ -798,6 +803,24 @@ async function submitOrder() {
 
 
 /* ══════ SECTION 8 : REÇU / FACTURE & IMPRESSION ════════════════ */
+
+// Après validation : la caissière choisit ce qu'elle imprime. « Bon + facture » ouvre
+// le bon ; le bouton Facture du même écran sort la facture (même numéro FAC).
+function afterOrderPrint(a, choice) {
+    if ("facture" === choice && a.invoice_no) return showReceipt(a, "facture");
+    if ("bon" !== choice && !a.invoice_no) toast("Hors ligne : la facture aura son numéro quand la connexion reviendra. Bon de dépôt affiché.", "warn");
+    showReceipt(a, "depot", { justCreated: true });
+}
+
+// Facture établie à la demande, avant paiement complet (un seul numéro par commande).
+async function makeInvoice(id) {
+    try {
+        const o = await api("/api/orders/" + id + "/invoice", { method: "POST" });
+        showReceipt(o, "facture");
+    } catch (e) {
+        toast(e.message, "err");
+    }
+}
 
 // Rendu, aperçu et impression : public/print.js (formats adaptés à l'Epson LQ-590).
 // kind : "depot" (bon de dépôt) ou "facture". opts.duplicata : réimpression depuis l'historique.
@@ -815,6 +838,8 @@ function showReceipt(t, e, opts) {
     }
     // Commande déjà encaissée : sa facture existe, on peut la sortir tout de suite.
     if (isBon && t.invoice_no && t.id) wa += `<button class="btn-o btn-sm" onclick="printOrder(${+t.id},'facture')">${icon("receipt")} Facture ${esc(t.invoice_no)}</button>`;
+    // Facture possible dès le dépôt, même sans paiement (décision du 05/12/2026).
+    else if (isBon && t.id > 0 && t.kind !== "dette" && t.status !== "annule") wa += `<button class="btn-o btn-sm" onclick="makeInvoice(${+t.id})">${icon("receipt")} Établir la facture</button>`;
     const L = PRINT.layoutOf(S);
     PRINT.openDialog({
         kind: isBon ? "bon" : "facture",
@@ -889,8 +914,8 @@ async function showOrder(t) {
       </div>`;
         "article" === a.type && n.length ? (s += '<table><thead><tr><th>Article</th><th>Qté</th><th class="text-right">Prix</th></tr></thead><tbody>', n.forEach(t => {
             s += `<tr><td>${esc(t.icon||"")} ${esc(t.name)}</td><td>${t.qty}</td><td class="text-right">${fmt(t.price*t.qty)}</td></tr>`
-        }), s += "</tbody></table>") : "kilo" === a.type && (s += `<p>${a.weight} kg × ${fmt(a.price_kg)}/kg${a.kilo_items?" — "+esc(a.kilo_items):""}</p>`), s += '<div class="od-sum"><div><span>Sous-total</span><b>' + fmt(a.subtotal) + '</b></div>', a.discount && (s += '<div><span>Remise' + (a.discount_reason ? " (" + esc(a.discount_reason) + ")" : "") + '</span><b>−' + fmt(a.discount) + '</b></div>'), s += `<div class="tot"><span>Total</span><b>${fmt(a.total)}</b></div><div><span>Payé</span><b>${fmt(a.paid_total)}</b></div><div class="${0<a.balance?"due":"ok"}"><span>Reste à payer</span><b>${0<a.balance?fmt(a.balance):"Soldé"}</b></div></div>`, a.payments && a.payments.length && (s += `<details class="mt-8"><summary>Paiements (${a.payments.length})</summary><table><thead><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Par</th></tr></thead><tbody>`, a.payments.forEach(t => {
-            s += `<tr><td>${new Date(t.created_at).toLocaleString("fr-FR")}</td><td>${fmt(t.amount)}</td><td>${esc(t.method)}</td><td>${esc(t.created_by)}</td></tr>`
+        }), s += "</tbody></table>") : "kilo" === a.type && (s += `<p>${a.weight} kg × ${fmt(a.price_kg)}/kg${a.kilo_items?" — "+esc(a.kilo_items):""}</p>`), s += '<div class="od-sum"><div><span>Sous-total</span><b>' + fmt(a.subtotal) + '</b></div>', a.discount && (s += '<div><span>Remise' + (a.discount_reason ? " (" + esc(a.discount_reason) + ")" : "") + '</span><b>−' + fmt(a.discount) + '</b></div>'), s += `<div class="tot"><span>Total</span><b>${fmt(a.total)}</b></div><div><span>${0<a.balance?"Avance":"Payé"}</span><b>${fmt(a.paid_total)}</b></div><div class="${0<a.balance?"due":"ok"}"><span>Reste à payer</span><b>${0<a.balance?fmt(a.balance):"Soldé"}</b></div></div>`, a.payments && a.payments.length && (s += `<details class="mt-8"><summary>Paiements (${a.payments.length})</summary><table><thead><tr><th>Date</th><th>Montant</th><th>Mode</th><th>Par</th></tr></thead><tbody>`, a.payments.forEach(t => {
+            s += `<tr><td>${new Date(t.created_at).toLocaleString("fr-FR")}${t.entered_at ? `<br><small style="color:var(--txt2)">saisi le ${new Date(t.entered_at).toLocaleString("fr-FR")}</small>` : ""}</td><td>${fmt(t.amount)}</td><td>${esc(t.method)}</td><td>${esc(t.created_by)}</td></tr>`
         }), s += "</tbody></table></details>"), a.status_history && a.status_history.length && (s += `<details class="mt-8"><summary>Historique des étapes (${a.status_history.length})</summary><table><thead><tr><th>Date</th><th>Transition</th><th>Par</th><th>Note</th></tr></thead><tbody>`, a.status_history.forEach(t => {
             s += `<tr><td>${new Date(t.changed_at).toLocaleString("fr-FR")}</td><td>${t.old_status?statusLabel(t.old_status)+" → ":""}${statusLabel(t.new_status)}</td><td>${esc(t.changed_by)}</td><td>${esc(t.note||"")}</td></tr>`
         }), s += "</tbody></table></details>"), s += '<div class="od-actions">', d && (s += `<button class="btn btn-ok btn-sm" onclick="showPayModal(${a.id},${a.balance})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> Encaisser</button>`), r.forEach(t => {
@@ -902,7 +927,7 @@ async function showOrder(t) {
             a.service === "repassage" && "pret" === t && "detachage" === a.stage
               ? s += `<button class="btn btn-sm" onclick="advanceIroning(${a.id})">▶ Repassage</button>`
               : s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
-        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && (a.portal_url || a.track_token) && a.phone && (e = a.portal_url || location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\n" + (a.portal_url ? "Suivez votre commande " + a.code + " et toutes vos commandes dans votre espace client :\n" : "Suivez votre commande " + a.code + " ici :\n") + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" rel="noopener" onclick="markPortalSent(${a.portal_url ? +a.client_id : 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
+        }), "depose"===a.status&&hasPerm('orders.edit')&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), !a.invoice_no && "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="makeInvoice(${a.id})">${icon("receipt")} Établir la facture</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && (a.portal_url || a.track_token) && a.phone && (e = a.portal_url || location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\n" + (a.portal_url ? "Suivez votre commande " + a.code + " et toutes vos commandes dans votre espace client :\n" : "Suivez votre commande " + a.code + " ici :\n") + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" rel="noopener" onclick="markPortalSent(${a.portal_url ? +a.client_id : 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
     }
@@ -923,19 +948,27 @@ async function changeStatus(t, e) {
     }
 }
 
+// Heure locale au format attendu par <input type="datetime-local">.
+const localDT = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+
 function showPayModal(t, e) {
-    showModal(`<h3>Encaisser un paiement</h3>\n    <div class="form-group"><label>Montant (max ${fmt(e)})</label><input id="pay-amt" type="number" min="1" max="${e}" value="${e}"></div>\n    <div class="form-group"><label>Mode</label><select id="pay-met"><option>Espèces</option><option>Mobile Money</option></select></div>\n    <div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>\n    <button class="btn btn-ok" onclick="doPay(${t})">Valider</button></div>`)
+    showModal(`<h3>Encaisser un paiement</h3>\n    <div class="form-group"><label>Montant (max ${fmt(e)})</label><input id="pay-amt" type="number" min="1" max="${e}" value="${e}"></div>\n    <div class="form-group"><label>Mode</label><select id="pay-met"><option>Espèces</option><option>Mobile Money</option></select></div>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:.88rem;margin:4px 0 8px"><input type="checkbox" id="pay-late" style="width:auto;margin-top:3px" onchange="$('pay-late-box').classList.toggle('hidden',!this.checked)"> <span>Déjà payé pendant une coupure de courant<br><small style="color:var(--txt2)">« Payé comptant » tamponné sur la facture papier</small></span></label>
+    <div id="pay-late-box" class="hidden"><div class="form-group"><label>Date et heure réelles du paiement</label><input id="pay-at" type="datetime-local" max="${localDT()}" min="${localDT(new Date(Date.now() - 7 * 864e5))}" value="${localDT()}"></div>
+    <p style="font-size:.8rem;color:var(--txt2);margin:-4px 0 8px">Si la journée est déjà clôturée, ce paiement compte dans la prochaine clôture (signalé « saisi en retard »). Saisissez-le avant de clôturer la caisse.</p></div>\n    <div class="actions"><button class="btn-o" onclick="closeModal()">Annuler</button>\n    <button class="btn btn-ok" onclick="doPay(${t})">Valider</button></div>`)
 }
 
 async function doPay(t) {
     try {
-        await api(`/api/orders/${t}/pay`, {
-            method: "POST",
-            body: JSON.stringify({
-                amount: parseInt($("pay-amt").value),
-                method: $("pay-met").value
-            })
-        }), closeModal(), await showOrder(t);
+        const body = { amount: parseInt($("pay-amt").value), method: $("pay-met").value };
+        if ($("pay-late")?.checked) {
+            const d = new Date($("pay-at").value);
+            if (isNaN(d)) return toast("Indiquez la date et l'heure du paiement", "err");
+            body.paid_at = d.toISOString();
+        }
+        const r = await api(`/api/orders/${t}/pay`, { method: "POST", body: JSON.stringify(body) });
+        (r && r.warnings || []).forEach(w => toast(w, "warn"));
+        closeModal(), await showOrder(t);
         // Facture créée par le serveur au paiement : on la propose aussitôt (hors ligne, elle viendra à la synchronisation).
         const inv = await api("/api/orders/" + t).catch(() => null);
         inv && inv.invoice_no ? (toast("Paiement enregistré : facture " + inv.invoice_no + " prête", "ok"), showReceipt(inv, "facture")) : toast("Paiement enregistré", "ok")
@@ -2330,7 +2363,8 @@ async function loadInvoices() {
     const qs = new URLSearchParams({ q: $("inv-q").value.trim(), from: $("inv-from").value, to: $("inv-to").value, page: invoicesPage });
     try {
         const r = await api("/api/invoices?" + qs);
-        $("inv-summary").textContent = `${r.total} facture${r.total > 1 ? "s" : ""} — ${fmt(r.amount)}`;
+        $("inv-summary").textContent = `${r.total} facture${r.total > 1 ? "s" : ""} — facturé ${fmt(r.amount)} · encaissé ${fmt(r.paid || 0)}` +
+            (r.balance > 0 ? ` · reste à encaisser ${fmt(r.balance)} (${r.unpaid_n} non soldée${r.unpaid_n > 1 ? "s" : ""})` : "");
         $("invoices-body").innerHTML = r.invoices.map(i => `<tr>
           <td><strong>${esc(i.invoice_no)}</strong></td>
           <td style="white-space:nowrap">${esc(i.invoiced_at ? new Date(i.invoiced_at).toLocaleDateString("fr-FR") : i.day)}</td>
@@ -2339,6 +2373,7 @@ async function loadInvoices() {
           <td class="text-right">${fmt(i.total)}</td>
           <td class="text-right" style="color:${i.status === "annule" ? "var(--txt2)" : i.balance > 0 ? "var(--err)" : "var(--ok)"}">${i.status === "annule" ? "Annulée" : i.balance > 0 ? fmt(i.balance) : "Soldé"}</td>
           <td style="white-space:nowrap"><button class="btn-o btn-sm" onclick="printOrder(${+i.id},'facture',{duplicata:true})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Réimprimer</button>
+          ${i.status !== "annule" && i.balance > 0 && hasPerm("payments.create") ? `<button class="btn btn-ok btn-sm" onclick="showPayModal(${+i.id},${+i.balance})">Encaisser</button>` : ""}
           ${i.client_id ? `<button class="btn-o btn-sm" onclick="showRecapDialog(${+i.client_id})">Récap client</button>` : ""}</td>
         </tr>`).join("") || '<tr><td colspan="7" class="text-center" style="padding:20px;color:var(--txt2)">Aucune facture sur cette période</td></tr>';
         let pag = "";

@@ -199,6 +199,11 @@ ${color ? `.items tbody tr:nth-child(even) td{background:${acc}08}` : ''}
   ${color ? `background:${acc};color:#fff;` : 'border-top:.6mm solid #000;border-bottom:.6mm solid #000;'}}
 ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .grand td:last-child{border-radius:0 1.5mm 1.5mm 0}' : ''}
 .totals .due td{font-weight:800}
+.stamp{display:block;width:max-content;margin:1.5mm 0 0 auto;padding:.6mm 3mm;border:.6mm solid currentColor;border-radius:1.2mm;
+  font-weight:800;letter-spacing:.12em;font-size:1.05em;text-align:center;transform:rotate(-4deg)}
+.stamp small{display:block;font-size:.62em;letter-spacing:0;font-weight:600}
+.stamp.paid{color:#157a2e}.stamp.due{color:#555}
+.short .stamp{margin-top:.6mm;padding:.2mm 2mm;font-size:.9em}
 
 /* Bas de page */
 .sign{display:flex;gap:10mm;margin-top:9mm}.sign div{flex:1 1 0;text-align:center;padding-top:14mm}
@@ -316,16 +321,33 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
     return b + '</tbody></table>';
   }
 
+  /* Situation du règlement : « Avance » tant qu'il reste à payer, « Payé » une fois soldé.
+     (Le mot « acompte » embrouillait la caisse.) */
+  function payState(o) {
+    const paid = +o.paid_total || 0, bal = o.balance ?? ((+o.total || 0) - paid);
+    const last = (o.payments || []).reduce((d, p) => (!d || p.created_at > d ? p.created_at : d), null);
+    return { paid, bal, settled: bal <= 0 && (+o.total || 0) > 0, last };
+  }
+
   function totalsTable(o, full) {
+    const st = payState(o);
     let b = '<table class="totals keep">';
     if (full || o.discount) b += `<tr><td class="muted">Sous-total</td><td class="num">${h(money(o.subtotal ?? o.total))}</td></tr>`;
     if (o.discount) b += `<tr><td class="muted">Remise${o.discount_reason ? ' (' + h(o.discount_reason) + ')' : ''}</td><td class="num">-${h(money(o.discount))}</td></tr>`;
     b += `<tr class="grand"><td>${full ? 'Net à payer' : 'Total'}</td><td class="num">${h(money(o.total))}</td></tr>`;
-    b += `<tr><td class="muted">Déjà payé</td><td class="num">${h(money(o.paid_total))}</td></tr>`;
-    b += o.balance > 0
-      ? `<tr class="due"><td>Reste à payer</td><td class="num">${h(money(o.balance))}</td></tr>`
+    b += `<tr><td class="muted">${st.settled ? 'Payé' : 'Avance'}</td><td class="num">${h(money(st.paid))}</td></tr>`;
+    b += st.bal > 0
+      ? `<tr class="due"><td>Reste à payer</td><td class="num">${h(money(st.bal))}</td></tr>`
       : '<tr class="due"><td>Soldé</td><td class="num">✓</td></tr>';
     return b + '</table>';
+  }
+
+  /* Tampon de la facture : PAYÉ (avec la date du dernier règlement) ou NON SOLDÉE. */
+  function stampBlock(o) {
+    const st = payState(o);
+    return st.settled
+      ? `<div class="stamp paid keep">PAYÉ${st.last ? `<small>le ${h(dateOnly(st.last))}</small>` : ''}</div>`
+      : `<div class="stamp due keep">NON SOLDÉE<small>reste ${h(money(st.bal))}</small></div>`;
   }
 
   function footBlock(S, L, extra) {
@@ -361,8 +383,9 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
     let b = '';
     if (o.discount) b += `<div class="kv"><span>Remise</span><span>-${h(money(o.discount))}</span></div>`;
     b += `<div class="kv grand"><span>TOTAL</span><span>${h(money(o.total))}</span></div>`;
-    b += `<div class="kv"><span>Payé</span><span>${h(money(o.paid_total))}</span></div>`;
-    b += o.balance > 0 ? `<div class="kv"><span>Reste à payer</span><span>${h(money(o.balance))}</span></div>` : '<div class="kv"><span>Soldé</span><span>✓</span></div>';
+    const st = payState(o);
+    b += `<div class="kv"><span>${st.settled ? 'Payé' : 'Avance'}</span><span>${h(money(st.paid))}</span></div>`;
+    b += st.bal > 0 ? `<div class="kv"><span>Reste à payer</span><span>${h(money(o.balance))}</span></div>` : '<div class="kv"><span>Soldé</span><span>✓</span></div>';
     return b;
   }
   function ticketFoot(S, L, extra) {
@@ -433,6 +456,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
       b += ticketTotals(o);
       if (words) b += `<div class="small mt">${words}</div>`;
       if (pays) b += pays;
+      b += stampBlock(o);
       b += ticketFoot(S, L);
       return { kind: 'facture', fmt, orient, title, html: page(title, fmt, orient, L, b, 'facture') };
     }
@@ -450,15 +474,15 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
       if (hh <= 120) {
         // 210 × 105 : client + totaux à gauche, articles, montant en lettres et paiements à droite.
         b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div></div>` +
-          `<div>${itemsTable(o, true)}${words ? `<div class="words small mt">${words}</div>` : ''}${pays}</div></div>`;
+          `<div>${itemsTable(o, true)}${words ? `<div class="words small mt">${words}</div>` : ''}${pays}${stampBlock(o)}</div></div>`;
       } else {
         b += `<div class="cols"><div>${cards}<div class="sum">${totalsTable(o, true)}</div>` +
           (words || pays ? `<div class="words small mt">${words}${pays}</div>` : '') +
-          `</div><div>${itemsTable(o, true)}</div></div>`;
+          `</div><div>${itemsTable(o, true)}${stampBlock(o)}</div></div>`;
       }
     } else {
       b += itemsTable(o, true);
-      b += `<div class="sum"><div class="words">${words}${pays}</div>${totalsTable(o, true)}</div>`;
+      b += `<div class="sum"><div class="words">${words}${pays}</div>${totalsTable(o, true)}</div>` + stampBlock(o);
     }
     b += signBlock(S, L) + footBlock(S, L);
     return { kind: 'facture', fmt, orient, title, html: page(title, fmt, orient, L, b, 'facture') };
