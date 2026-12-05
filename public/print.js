@@ -326,7 +326,7 @@ ${color ? '.totals .grand td:first-child{border-radius:1.5mm 0 0 1.5mm}.totals .
   function payState(o) {
     const paid = +o.paid_total || 0, bal = o.balance ?? ((+o.total || 0) - paid);
     const last = (o.payments || []).reduce((d, p) => (!d || p.created_at > d ? p.created_at : d), null);
-    return { paid, bal, settled: bal <= 0 && (+o.total || 0) > 0, last };
+    return { paid, bal, settled: bal <= 0, last };
   }
 
   function totalsTable(o, full) {

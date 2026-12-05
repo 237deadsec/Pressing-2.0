@@ -71,6 +71,13 @@ test('API : paiement reçu pendant une coupure, saisi avec son heure réelle', a
   expect(Math.abs(Date.parse(p.created_at) - Date.parse(at))).toBeLessThan(1000);
   expect(p.entered_at).toBeTruthy();
 
+  // Facture déjà remise : seul le gérant peut encore modifier la commande.
+  await loginAs(page, 'superviseur');
+  const inv = await api(page, 'POST', '/api/orders', { client: 'Facture Figée', payment: 'Crédit', invoice: true, type: 'article', items: [{ id: item, qty: 1 }] });
+  const ed = await page.request.put(`/api/orders/${inv.id}`, { data: { items: [{ id: item, qty: 5 }] } });
+  expect(ed.status()).toBe(409);
+  await loginAs(page, 'caissier');
+
   // Futur ou plus de 7 jours en arrière : refusé.
   const o2 = await api(page, 'POST', '/api/orders', { client: 'Coupure Trop Vieille', payment: 'Crédit', type: 'article', items: [{ id: item, qty: 1 }] });
   for (const bad of [new Date(Date.now() + 86400e3).toISOString(), new Date(Date.now() - 9 * 86400e3).toISOString()]) {

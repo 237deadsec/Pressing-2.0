@@ -347,6 +347,10 @@ router.put('/:id', auth('orders.edit'), async (req, res) => {
   // Journée clôturée : seul le gérant peut encore corriger une commande (tracé au journal).
   if (req.user.role !== 'gerant' && await isDayClosed(o.day))
     return fail(res, `Journée du ${o.day} clôturée : seul le gérant peut modifier cette commande`, 409);
+  // Facture déjà remise au client : son contenu ne change plus, sauf correction du gérant
+  // (tracée au journal ; la facture doit alors être réimprimée).
+  if (o.invoice_no && req.user.role !== 'gerant')
+    return fail(res, `Facture ${o.invoice_no} déjà émise : seul le gérant peut modifier cette commande`, 409);
 
   const b = req.body || {};
   const u = req.user;
