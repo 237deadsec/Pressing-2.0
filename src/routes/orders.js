@@ -312,7 +312,11 @@ router.get('/', auth('orders.view'), async (req, res) => {
 // POST /api/orders/:id/invoice — établir la facture d'une commande, même non payée.
 // Un seul numéro FAC par commande : si elle existe déjà, on la renvoie telle quelle
 // (la réimpression montre l'avance et le reste à payer à jour).
-router.post('/:id/invoice', auth('orders.create', 'payments.create'), async (req, res) => {
+// Réponse = fiche complète de la commande : il faut le droit de la voir, en plus du
+// droit d'encaisser ou de saisir des commandes.
+router.post('/:id/invoice', auth('orders.view'), async (req, res) => {
+  if (!hasPermission(req.user.role, 'orders.create') && !hasPermission(req.user.role, 'payments.create'))
+    return fail(res, 'Accès refusé', 403);
   const id = +req.params.id;
   const db = await pool.connect();
   let o, no;
