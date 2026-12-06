@@ -738,3 +738,131 @@ button.kpi:hover .go { transform: translateX(3px) }
 .iron-empty { font-size: var(--fs-xs, .8rem); color: var(--ink-3, #666); margin: 4px 0 }
 @media (max-width: 900px) { .iron-board { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 @media (max-width: 520px) { .iron-board { grid-template-columns: 1fr } }
+
+/* ══════════════════════════════════════════════════════════════════
+   Verre liquide et transitions (v2)
+   • Transitions entre pages par l'API View Transitions (Chrome/Edge/
+     Electron/Android ; Safari 18+). Ailleurs : l'animation .page.active.
+   • Verre : reflet sur le bord (::after masqué), reflet qui suit la souris
+     sur les cartes KPI, fenêtres en verre qui naissent du bouton cliqué.
+   • html.fx-lite (PC ou téléphone lent, ou choix « Effets allégés ») :
+     plus de flou d'arrière-plan, surfaces pleines, fond figé.
+   ══════════════════════════════════════════════════════════════════ */
+:root {
+  --rim-hi: rgba(255, 255, 255, .85); --rim-lo: rgba(255, 255, 255, .25);
+  --spring: cubic-bezier(.2, 1.25, .35, 1);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.1, 1.077 30.6%, 1.004 38.3%, .983 41.9%, .975 45.2%, .979 50%, .999 61.1%, 1.002 69.4%, 1) }
+}
+:root[data-theme="dark"] { --rim-hi: rgba(255, 255, 255, .22); --rim-lo: rgba(255, 255, 255, .06) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rim-hi: rgba(255, 255, 255, .22); --rim-lo: rgba(255, 255, 255, .06) } }
+
+/* Le verre ne se voit que s'il y a de la couleur derrière : halos plus vifs,
+   surfaces plus transparentes, flou plus fort et plus saturé. */
+:root { --bg-orb-1: rgba(47, 93, 244, .34); --bg-orb-2: rgba(18, 163, 122, .26); --bg-orb-3: rgba(229, 154, 11, .20); --surface: rgba(255, 255, 255, .58); --blur: 22px }
+:root[data-theme="dark"] { --bg-orb-1: rgba(70, 110, 255, .38); --bg-orb-2: rgba(18, 163, 122, .22); --bg-orb-3: rgba(229, 154, 11, .14); --surface: rgba(22, 28, 45, .58) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg-orb-1: rgba(70, 110, 255, .38); --bg-orb-2: rgba(18, 163, 122, .22); --bg-orb-3: rgba(229, 154, 11, .14); --surface: rgba(22, 28, 45, .58) } }
+.card, .kpi, .sidebar { backdrop-filter: blur(var(--blur)) saturate(1.7); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.7) }
+
+/* Reflet du bord : un dégradé limité à 1 px par un masque */
+.card::after, .kpi::after, .modal::after, .sidebar::after, .stat-card::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(150deg, var(--rim-hi), transparent 34%, transparent 66%, var(--rim-lo));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+}
+.sidebar::after { border-radius: 0 }
+.stat-card, .modal { position: relative }
+.card, .kpi, .stat-card { background-image: linear-gradient(180deg, color-mix(in srgb, #fff 7%, transparent), transparent 55%) }
+
+/* Reflet qui suit le pointeur sur les cartes KPI (souris uniquement) */
+.kpi::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+  transition: opacity var(--dur) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kpi:hover::before { opacity: 1 }
+  button.kpi:hover { transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) }
+}
+
+/* Fenêtres : verre épais, ouverture depuis le bouton cliqué, ressort */
+.modal-overlay { background: rgba(9, 13, 24, .38); backdrop-filter: blur(8px) saturate(1.2); -webkit-backdrop-filter: blur(8px) saturate(1.2) }
+.modal {
+  background: color-mix(in srgb, var(--surface-solid) 88%, transparent);
+  backdrop-filter: blur(28px) saturate(1.6); -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 var(--glass-edge);
+  transform-origin: var(--ox, 50%) var(--oy, 0%);
+  animation: modalPop 460ms var(--spring) both;
+}
+@keyframes modalPop { from { opacity: 0; transform: scale(.82) } 40% { opacity: 1 } to { opacity: 1; transform: none } }
+.modal-overlay.closing .modal { animation: modalShrink 200ms var(--ease-in-out) both }
+@keyframes modalShrink { to { opacity: 0; transform: scale(.9) } }
+@media (max-width: 640px) {
+  .modal { transform-origin: 50% 100%; animation: sheetUp 420ms var(--spring) both }
+  @keyframes sheetUp { from { transform: translateY(70%); opacity: .4 } to { transform: none; opacity: 1 } }
+  .modal-overlay.closing .modal { animation: sheetDown 220ms var(--ease-in-out) both }
+  @keyframes sheetDown { to { transform: translateY(60%); opacity: 0 } }
+}
+
+/* Barre latérale : la pastille active (fond + trait d'accent) glisse d'un
+   bouton à l'autre (animation lancée par nav() dans app.js). Le changement de
+   page reste immédiat : rien ne bloque les clics. */
+#nav button { isolation: isolate }
+#nav button.active { background: transparent; box-shadow: none }
+#nav button.active::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--surface-solid); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line) }
+.page.active { animation: pageIn 300ms var(--ease-out) both }
+html[data-nav-dir="back"] .page.active { animation-name: pageInBack }
+@keyframes pageInBack { from { opacity: 0; transform: translateY(-8px) } to { opacity: 1; transform: none } }
+@keyframes pop2 { 0% { transform: scale(.8) } 60% { transform: scale(1.12) } 100% { transform: none } }
+.tabbar button.active .svg-i { animation: pop2 360ms var(--ease-out) }
+
+/* Cartes d'une page qui arrivent l'une après l'autre (hors tableau de bord, déjà animé) */
+.page.active:not(#p-dashboard) > .card, .page.active:not(#p-dashboard) > div > .card { animation: cardIn 360ms var(--ease-out) both }
+@keyframes cardIn { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+.page.active:not(#p-dashboard) > :nth-child(2) > .card, .page.active:not(#p-dashboard) > .card:nth-child(2) { animation-delay: 50ms }
+.page.active:not(#p-dashboard) > :nth-child(3) > .card, .page.active:not(#p-dashboard) > .card:nth-child(3) { animation-delay: 100ms }
+.page.active:not(#p-dashboard) > :nth-child(n+4) > .card, .page.active:not(#p-dashboard) > .card:nth-child(n+4) { animation-delay: 150ms }
+
+/* Tableau de bord : barres en verre coloré, reflet qui balaie la carte « Ventes » */
+/* Seul le graphique du tableau de bord définit #barGrad (pas celui des Rapports) */
+#dash-chart .bar { fill: url(#barGrad); opacity: .55 }
+#dash-chart .bar.today, #dash-chart .bar.hl { opacity: 1 }
+.kpi .sheen { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; overflow: hidden }
+.kpi .sheen::before { content: ""; position: absolute; top: -20%; bottom: -20%; width: 40%; left: -60%; transform: skewX(-18deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent) }
+#p-dashboard.dash-in .kpi .sheen::before { animation: sheen 1.1s var(--ease-in-out) both }
+#p-dashboard.dash-in .kpi:nth-child(2) .sheen::before { animation-delay: 120ms }
+#p-dashboard.dash-in .kpi:nth-child(3) .sheen::before { animation-delay: 240ms }
+#p-dashboard.dash-in .kpi:nth-child(4) .sheen::before { animation-delay: 360ms }
+@keyframes sheen { from { left: -60% } to { left: 130% } }
+
+/* Boutons vivants : léger soulèvement au survol, enfoncement au clic, retour en ressort */
+.btn, .btn-sm, .btn-o, .btn-d, .btn-ok, .btn-ghost, #nav button, .tabbar button {
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur) ease, transform 380ms var(--spring);
+}
+@media (hover: hover) and (pointer: fine) {
+  /* Pas de déplacement au survol : un bouton qui bouge sous la souris « tremble » */
+  .btn:hover, button.btn-sm:not(.btn-o):not(.btn-d):not(.btn-ok):hover { box-shadow: 0 1px 0 rgba(255,255,255,.2) inset, 0 10px 24px -8px rgba(47, 93, 244, .75) }
+  .btn-o:hover { box-shadow: var(--shadow-md) }
+  #nav button:hover .svg-i { transform: translateX(2px) scale(1.08) }
+}
+#nav button .svg-i, .tabbar button .svg-i { transition: transform 380ms var(--spring) }
+.btn:active, .btn-sm:active, .btn-o:active, .btn-d:active, .btn-ok:active, .btn-ghost:active, #nav button:active { transform: scale(.96); transition-duration: 90ms }
+.tabbar button:active .svg-i { transform: scale(.86) }
+
+/* ── Effets allégés ──────────────────────────────────────────── */
+html.fx-lite *, html.fx-lite *::before, html.fx-lite *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important }
+html.fx-lite .card, html.fx-lite .kpi, html.fx-lite .stat-card, html.fx-lite .modal, html.fx-lite .sidebar { background-color: var(--surface-solid) }
+html.fx-lite .topbar { background: var(--bg) }
+html.fx-lite .bg-orbs span { animation: none; filter: none; opacity: .6; background: radial-gradient(closest-side, var(--bg-orb-1), transparent) }
+html.fx-lite .bg-orbs span:nth-child(2) { background: radial-gradient(closest-side, var(--bg-orb-2), transparent) }
+html.fx-lite .bg-orbs span:nth-child(3) { background: radial-gradient(closest-side, var(--bg-orb-3), transparent) }
+html.fx-lite .card, html.fx-lite .kpi { background-image: none }
+html.fx-lite .kpi .sheen, html.fx-lite .kpi::before { display: none }
+html.fx-lite .modal-overlay { background: rgba(9, 13, 24, .5) }
+
+@media (prefers-reduced-motion: reduce) {
+  button.kpi:hover { transform: none }
+}

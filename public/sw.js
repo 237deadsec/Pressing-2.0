@@ -64,9 +64,13 @@ self.addEventListener('fetch', e => {
   if (request.mode === 'navigate') {
     // Sans réseau, la caisse s'ouvre quand même : on sert la copie locale de l'appli.
     const isApp = url.pathname === '/' || url.pathname === '/index.html';
+    // /demarrer = ouverture de l'application Android. Hors ligne : la caisse si
+    // ce téléphone l'a déjà ouverte, sinon l'espace client déjà visité.
+    const isLaunch = url.pathname === '/demarrer';
     e.respondWith(
       fetch(request)
-        .catch(() => (isApp ? caches.match('/', { ignoreSearch: true }) : Promise.resolve(null))
+        .catch(() => (isApp || isLaunch ? caches.match('/', { ignoreSearch: true }) : Promise.resolve(null))
+          .then(r => r || (isLaunch ? caches.match('/client/', { ignoreSearch: true }) : null))
           .then(r => r || caches.match('/offline.html')))
     );
     return;

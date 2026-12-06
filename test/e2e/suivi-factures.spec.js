@@ -186,6 +186,7 @@ test('détail d\'une commande : le WhatsApp envoie le lien personnel de l\'espac
   await page.evaluate((id) => showOrder(id), o.id);
   const wa = page.locator('#order-detail-content a[href^="https://wa.me/"]');
   await expect(wa).toHaveAttribute('href', new RegExp(encodeURIComponent(o.portal_url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  expect(decodeURIComponent(await wa.getAttribute('href'))).toContain('/app\nSur iPhone');
   // Un clic retire le client de la liste « liens à envoyer ».
   await page.evaluate(() => { window.open = () => null; });
   await wa.evaluate((a) => { a.removeAttribute('target'); a.addEventListener('click', (e) => e.preventDefault()); a.click(); });

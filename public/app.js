@@ -37,6 +37,9 @@ let U = null,
     // Numéro WhatsApp : uniquement des chiffres, sinon un numéro saisi avec " sortait de l'attribut href.
     // Numéro camerounais saisi sans indicatif (9 chiffres) : wa.me exige l'indicatif 237.
     waPhone = t => { const d = String(t ?? "").replace(/\D/g, ""); return d.length === 9 ? "237" + d : d },
+    // Fin des messages WhatsApp aux clients : lien de téléchargement de l'application Android.
+    // Sur iPhone, le lien de suivi du message suffit (application web).
+    appInvite = () => `\n\nSur Android, installez l'application ${S.shop_name || "Light Pressing"} pour suivre vos commandes et recevoir les notifications :\n${location.origin}/app\nSur iPhone : ouvrez le lien de suivi ci-dessus, puis Partager > « Sur l'écran d'accueil ».`,
     esc = t => String(t ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"),
     api = async (t, e = {}, data) => {
         // Accepte aussi la forme api(url, "POST", données) utilisée par les écrans
@@ -382,7 +385,27 @@ window.addEventListener("popstate", () => {
     try { restoreFromHash() || nav(homePage()) } finally { NAV_FROM_HISTORY = false }
 });
 
+/* Changement de page : immédiat (aucun clic n'est retardé), puis animé —
+   la page entre par le bas (ou le haut si on remonte dans le menu), le titre
+   se fond, et la pastille du menu glisse de l'ancien bouton au nouveau. */
+const SPRING = "cubic-bezier(.2, 1.25, .35, 1)";
 function nav(e) {
+    const from = currentPage, ids = PAGES.map(p => p.id), a = ids.indexOf(from), b = ids.indexOf(e);
+    const old = document.querySelector("#nav button.active"), oldRect = old && old.getBoundingClientRect();
+    document.documentElement.dataset.navDir = b >= 0 && a > b ? "back" : "fwd";
+    navNow(e);
+    if (REDUCED_MOTION || !from || from === e) return;
+    const t = $("page-title");
+    t.animate && t.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.23,1,.32,1)" });
+    const cur = document.querySelector("#nav button.active");
+    if (!cur || !oldRect || !cur.animate || !$("sidebar").offsetWidth) return;
+    const r = cur.getBoundingClientRect(), dy = oldRect.top - r.top;
+    if (!dy || Math.abs(dy) > 900) return;
+    const kf = [{ transform: `translateY(${dy}px)` }, { transform: "none" }], o = { duration: 380, easing: SPRING };
+    try { cur.animate(kf, { ...o, pseudoElement: "::after" }); cur.animate(kf, { ...o, pseudoElement: "::before" }); } catch (_) {}
+}
+
+function navNow(e) {
     // ".page" (classe) : l'ancien sélecteur "page" ciblait une balise <page> inexistante,
     // donc les vues précédentes ne se masquaient jamais et s'empilaient à l'écran.
     if (e !== "order-detail") setRoute(e);
@@ -532,7 +555,7 @@ function renderKpis(t, live) {
         <div class="kpi-top"><span class="kpi-ico">${icon(o.icon)}</span>${o.label}</div>
         <div class="kpi-val" id="kv-${o.id}"></div>
         <div class="kpi-foot">${o.foot}</div>
-        ${o.click ? `<span class="go">${icon("arrow")}</span>` : ""}
+        ${o.click ? `<span class="go">${icon("arrow")}</span>` : ""}<span class="sheen"></span>
       </${o.click ? "button" : "div"}>`;
     const kpis = [
         { id: "ca", tone: "accent", icon: "trend", label: "Ventes du jour", foot: `${t.today.n} commande${t.today.n > 1 ? "s" : ""} · ${delta}`, click: canRep ? "nav('reports')" : "" },
@@ -575,7 +598,7 @@ function drawRevenueChart(days) {
           <text class="axis" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" ${isToday ? 'style="fill:var(--ink);font-weight:700"' : ""}>${isToday ? "Auj." : esc(d.label)}</text>
           <rect class="hit" data-i="${i}" x="${padL + slot * i}" y="${padT}" width="${slot}" height="${ih}"/>`;
     }).join("");
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chiffre d'affaires des 7 derniers jours">${g}${bars}</svg><div class="chart-tip" id="chart-tip"></div>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chiffre d'affaires des 7 derniers jours"><defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:.35"/></linearGradient></defs>${g}${bars}</svg><div class="chart-tip" id="chart-tip"></div>`;
     const total = days.reduce((s, d) => s + d.ca, 0);
     $("dash-week-total").innerHTML = `Total : <b style="color:var(--ink)">${fmt(total)}</b>`;
     const tip = $("chart-tip"), svg = box.querySelector("svg");
@@ -833,7 +856,7 @@ function showReceipt(t, e, opts) {
         const link = t.portal_url || location.origin + "/suivi/" + t.track_token;
         const intro = t.portal_url ? "Suivez toutes vos commandes dans votre espace client :" : "Suivez l'avancement ici :";
         const keep = t.portal_url && t.portal_link_new ? "\nGardez ce lien : il reste valable pour vos prochains dépôts.\n" : "";
-        const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\n${intro}\n${link}\n${keep}\nMerci pour votre confiance !`);
+        const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\n${intro}\n${link}\n${keep}\nMerci pour votre confiance !${appInvite()}`);
         wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" onclick="markPortalSent(${+t.client_id || 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> Envoyer sur WhatsApp</a>`;
     }
     // Commande déjà encaissée : sa facture existe, on peut la sortir tout de suite.
@@ -927,7 +950,7 @@ async function showOrder(t) {
             a.service === "repassage" && "pret" === t && "detachage" === a.stage
               ? s += `<button class="btn btn-sm" onclick="advanceIroning(${a.id})">▶ Repassage</button>`
               : s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
-        }), "depose"===a.status&&hasPerm('orders.edit')&&(!a.invoice_no||"gerant"===U.role)&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), !a.invoice_no && "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="makeInvoice(${a.id})">${icon("receipt")} Établir la facture</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && (a.portal_url || a.track_token) && a.phone && (e = a.portal_url || location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\n" + (a.portal_url ? "Suivez votre commande " + a.code + " et toutes vos commandes dans votre espace client :\n" : "Suivez votre commande " + a.code + " ici :\n") + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" rel="noopener" onclick="markPortalSent(${a.portal_url ? +a.client_id : 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
+        }), "depose"===a.status&&hasPerm('orders.edit')&&(!a.invoice_no||"gerant"===U.role)&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), !a.invoice_no && "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="makeInvoice(${a.id})">${icon("receipt")} Établir la facture</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && (a.portal_url || a.track_token) && a.phone && (e = a.portal_url || location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\n" + (a.portal_url ? "Suivez votre commande " + a.code + " et toutes vos commandes dans votre espace client :\n" : "Suivez votre commande " + a.code + " ici :\n") + e + appInvite()), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" rel="noopener" onclick="markPortalSent(${a.portal_url ? +a.client_id : 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
     }
@@ -2832,7 +2855,7 @@ function pickupMessage(o) {
     m += `\nNous vous attendons !`;
     if (o.link) m += `\nSuivre vos commandes : ${o.link}`;
     if (S.shop_phone) m += `\nAppel / WhatsApp : ${S.shop_phone}`;
-    return m;
+    return m + appInvite();
 }
 
 async function remindWhatsApp(i) {
@@ -2889,12 +2912,76 @@ async function savePickupSettings() {
 
 /* ══════ SECTION 15 : MODAL & ÉCOUTEURS GLOBAUX ══════════════════ */
 
+// Dernier clic : la fenêtre s'ouvre depuis le bouton qui l'a demandée.
+let LAST_PTR = null;
+document.addEventListener("pointerdown", ev => { LAST_PTR = { x: ev.clientX, y: ev.clientY, t: performance.now() } }, true);
+function originFrom(m) {
+    const box = m.querySelector(".modal");
+    if (!box) return;
+    if (!LAST_PTR || performance.now() - LAST_PTR.t > 1500) { box.style.removeProperty("--ox"); box.style.removeProperty("--oy"); return; }
+    const r = box.getBoundingClientRect();
+    box.style.setProperty("--ox", (LAST_PTR.x - r.left) + "px");
+    box.style.setProperty("--oy", (LAST_PTR.y - r.top) + "px");
+}
+
 function showModal(t) {
     const m = $("generic-modal");
     // Annule une fermeture en cours : sinon la fin de l'animation refermait la nouvelle fenêtre.
     clearTimeout(closeModal.timer);
-    $("generic-modal-body").innerHTML = t, m.classList.remove("closing"), m.classList.add("open")
+    const wasOpen = m.classList.contains("open") && !m.classList.contains("closing");
+    $("generic-modal-body").innerHTML = t, m.classList.remove("closing"), m.classList.add("open");
+    if (!wasOpen) originFrom(m);
 }
+
+/* Reflet et légère inclinaison des cartes KPI sous la souris (une mise à jour par image) */
+if (matchMedia("(hover: hover) and (pointer: fine)").matches && !REDUCED_MOTION) {
+    let raf = 0, last = null;
+    document.addEventListener("pointermove", ev => {
+        last = ev;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+            raf = 0;
+            const k = last.target.closest && last.target.closest(".kpi");
+            if (!k || document.documentElement.classList.contains("fx-lite")) return;
+            const r = k.getBoundingClientRect(), x = (last.clientX - r.left) / r.width, y = (last.clientY - r.top) / r.height;
+            k.style.setProperty("--mx", x * 100 + "%"); k.style.setProperty("--my", y * 100 + "%");
+            k.style.setProperty("--ry", ((x - .5) * 6).toFixed(2) + "deg"); k.style.setProperty("--rx", ((.5 - y) * 6).toFixed(2) + "deg");
+        });
+    }, { passive: true });
+}
+
+/* Effets visuels : auto (allégés si l'appareil est lent), complets ou allégés.
+   Le choix est gardé sur cet appareil. */
+const FX_LABEL = { auto: "Effets : auto", full: "Effets : complets", lite: "Effets : allégés" };
+function fxMode() { try { return localStorage.getItem("lp_fx") || "auto" } catch (_) { return "auto" } }
+function applyFx(slow) {
+    const mode = fxMode();
+    const lite = mode === "lite" || (mode === "auto" && (slow || FX_SLOW));
+    document.documentElement.classList.toggle("fx-lite", lite);
+    const b = $("fx-btn"); if (b) b.title = FX_LABEL[mode] + (mode === "auto" ? (lite ? " (allégés sur cet appareil)" : " (complets sur cet appareil)") : "") + ". Cliquer pour changer.";
+}
+let FX_SLOW = (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2 || !!(navigator.connection && navigator.connection.saveData);
+try { FX_SLOW = FX_SLOW || sessionStorage.getItem("lp_fx_slow") === "1" } catch (_) {}
+function cycleFx() {
+    const next = { auto: "full", full: "lite", lite: "auto" }[fxMode()];
+    try { localStorage.setItem("lp_fx", next) } catch (_) {}
+    applyFx(); toast(FX_LABEL[next]);
+}
+// Mesure de fluidité : si l'écran affiche moins de ~30 images/s pendant deux
+// secondes au démarrage, on passe en effets allégés (mode auto seulement).
+(function probeFx() {
+    applyFx();
+    if (FX_SLOW || fxMode() !== "auto") return;
+    const t = []; let prev = 0;
+    const tick = now => {
+        if (prev) t.push(now - prev);
+        prev = now;
+        if (t.length < 120) return requestAnimationFrame(tick);
+        t.sort((a, b) => a - b);
+        if (t[t.length >> 1] > 34) { FX_SLOW = true; try { sessionStorage.setItem("lp_fx_slow", "1") } catch (_) {} applyFx(); }
+    };
+    setTimeout(() => !document.hidden && requestAnimationFrame(tick), 1500);
+})();
 
 // Fenêtre avec titre, contenu et boutons (utilisée par « Nouveau client »).
 function modal(title, body, actions) {
@@ -2948,7 +3035,7 @@ function portalWaUrl(r) {
     if (p.length === 9) p = '237' + p;
     var msg = 'Bonjour ' + r.name + ',\nVoici votre espace personnel pour suivre vos vêtements chez ' + (S.shop_name || 'Light Pressing') +
         ' : étapes, montant restant à payer et notifications.\n\n' + r.url +
-        '\n\nOuvrez-le sur votre téléphone puis installez-le sur l\u2019écran d\u2019accueil.';
+        appInvite();
     return 'https://wa.me/' + p + '?text=' + encodeURIComponent(msg);
 }
 async function sendPortalLink(id) {

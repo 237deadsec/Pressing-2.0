@@ -159,4 +159,5 @@ test('fiche client : le bouton WhatsApp envoie le lien personnel', async ({ page
   const url = await page.evaluate(() => window.__opened[0]);
   expect(url).toContain('https://wa.me/237696112233?text=');
   expect(decodeURIComponent(url)).toMatch(/\/client\/[\w-]{24}/);
+  expect(decodeURIComponent(url)).toMatch(/Sur Android, installez l'application .*\n\S+\/app\n/);
 });
