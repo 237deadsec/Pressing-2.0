@@ -264,7 +264,10 @@ describe('base vierge', () => {
     assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/');
     r = await get('/demarrer?apk=' + NATIVE.androidVersionCode, { cookie: 'pp_client=x' });
     assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/client/');
+    // Sans cookie visible : un second passage interne (cookie SameSite=Strict), puis le choix.
     r = await get('/demarrer?apk=' + NATIVE.androidVersionCode);
+    assert.match(await r.text(), new RegExp('location.replace\\("/demarrer\\?again=1&apk=' + NATIVE.androidVersionCode));
+    r = await get('/demarrer?again=1&apk=' + NATIVE.androidVersionCode);
     html = await r.text();
     assert.equal(r.status, 200);
     assert.match(html, /Je suis client/); assert.match(html, /Personnel du pressing/);

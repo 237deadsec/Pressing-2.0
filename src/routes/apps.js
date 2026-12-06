@@ -87,6 +87,13 @@ router.get('/demarrer', (req, res) => {
   const next = staff ? '/' : client ? '/client/' : '';
   const outdated = Number.isFinite(apk) && apk < NATIVE.androidVersionCode;
   if (next && !outdated) return res.redirect(302, next);
+  // Le cookie du personnel est SameSite=Strict : à l'ouverture depuis l'icône Android
+  // (navigation venue d'une autre app), il peut manquer. Un 2e passage interne l'apporte.
+  if (!next && !outdated && !req.query.again) {
+    const again = '/demarrer?again=1' + (Number.isFinite(apk) ? '&apk=' + apk : '');
+    return res.type('html').send(`<!DOCTYPE html><meta charset="utf-8"><script>location.replace(${JSON.stringify(again)})</script>` +
+      `<noscript><meta http-equiv="refresh" content="0;url=${again}"></noscript>`);
+  }
 
   const update = outdated ? `<section class="card mine"><h2>Nouvelle version disponible</h2>
 <p class="sub">La version ${NATIVE.version} de l'application est prête. Installez-la par-dessus l'ancienne : vos données sont conservées.</p>
