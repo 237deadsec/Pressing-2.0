@@ -385,7 +385,27 @@ window.addEventListener("popstate", () => {
     try { restoreFromHash() || nav(homePage()) } finally { NAV_FROM_HISTORY = false }
 });
 
+/* Changement de page : immédiat (aucun clic n'est retardé), puis animé —
+   la page entre par le bas (ou le haut si on remonte dans le menu), le titre
+   se fond, et la pastille du menu glisse de l'ancien bouton au nouveau. */
+const SPRING = "cubic-bezier(.2, 1.25, .35, 1)";
 function nav(e) {
+    const from = currentPage, ids = PAGES.map(p => p.id), a = ids.indexOf(from), b = ids.indexOf(e);
+    const old = document.querySelector("#nav button.active"), oldRect = old && old.getBoundingClientRect();
+    document.documentElement.dataset.navDir = b >= 0 && a > b ? "back" : "fwd";
+    navNow(e);
+    if (REDUCED_MOTION || !from || from === e) return;
+    const t = $("page-title");
+    t.animate && t.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.23,1,.32,1)" });
+    const cur = document.querySelector("#nav button.active");
+    if (!cur || !oldRect || !cur.animate || !$("sidebar").offsetWidth) return;
+    const r = cur.getBoundingClientRect(), dy = oldRect.top - r.top;
+    if (!dy || Math.abs(dy) > 900) return;
+    const kf = [{ transform: `translateY(${dy}px)` }, { transform: "none" }], o = { duration: 380, easing: SPRING };
+    try { cur.animate(kf, { ...o, pseudoElement: "::after" }); cur.animate(kf, { ...o, pseudoElement: "::before" }); } catch (_) {}
+}
+
+function navNow(e) {
     // ".page" (classe) : l'ancien sélecteur "page" ciblait une balise <page> inexistante,
     // donc les vues précédentes ne se masquaient jamais et s'empilaient à l'écran.
     if (e !== "order-detail") setRoute(e);
@@ -535,7 +555,7 @@ function renderKpis(t, live) {
         <div class="kpi-top"><span class="kpi-ico">${icon(o.icon)}</span>${o.label}</div>
         <div class="kpi-val" id="kv-${o.id}"></div>
         <div class="kpi-foot">${o.foot}</div>
-        ${o.click ? `<span class="go">${icon("arrow")}</span>` : ""}
+        ${o.click ? `<span class="go">${icon("arrow")}</span>` : ""}<span class="sheen"></span>
       </${o.click ? "button" : "div"}>`;
     const kpis = [
         { id: "ca", tone: "accent", icon: "trend", label: "Ventes du jour", foot: `${t.today.n} commande${t.today.n > 1 ? "s" : ""} · ${delta}`, click: canRep ? "nav('reports')" : "" },
@@ -578,7 +598,7 @@ function drawRevenueChart(days) {
           <text class="axis" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" ${isToday ? 'style="fill:var(--ink);font-weight:700"' : ""}>${isToday ? "Auj." : esc(d.label)}</text>
           <rect class="hit" data-i="${i}" x="${padL + slot * i}" y="${padT}" width="${slot}" height="${ih}"/>`;
     }).join("");
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chiffre d'affaires des 7 derniers jours">${g}${bars}</svg><div class="chart-tip" id="chart-tip"></div>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chiffre d'affaires des 7 derniers jours"><defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:.35"/></linearGradient></defs>${g}${bars}</svg><div class="chart-tip" id="chart-tip"></div>`;
     const total = days.reduce((s, d) => s + d.ca, 0);
     $("dash-week-total").innerHTML = `Total : <b style="color:var(--ink)">${fmt(total)}</b>`;
     const tip = $("chart-tip"), svg = box.querySelector("svg");
@@ -2892,12 +2912,76 @@ async function savePickupSettings() {
 
 /* ══════ SECTION 15 : MODAL & ÉCOUTEURS GLOBAUX ══════════════════ */
 
+// Dernier clic : la fenêtre s'ouvre depuis le bouton qui l'a demandée.
+let LAST_PTR = null;
+document.addEventListener("pointerdown", ev => { LAST_PTR = { x: ev.clientX, y: ev.clientY, t: performance.now() } }, true);
+function originFrom(m) {
+    const box = m.querySelector(".modal");
+    if (!box) return;
+    if (!LAST_PTR || performance.now() - LAST_PTR.t > 1500) { box.style.removeProperty("--ox"); box.style.removeProperty("--oy"); return; }
+    const r = box.getBoundingClientRect();
+    box.style.setProperty("--ox", (LAST_PTR.x - r.left) + "px");
+    box.style.setProperty("--oy", (LAST_PTR.y - r.top) + "px");
+}
+
 function showModal(t) {
     const m = $("generic-modal");
     // Annule une fermeture en cours : sinon la fin de l'animation refermait la nouvelle fenêtre.
     clearTimeout(closeModal.timer);
-    $("generic-modal-body").innerHTML = t, m.classList.remove("closing"), m.classList.add("open")
+    const wasOpen = m.classList.contains("open") && !m.classList.contains("closing");
+    $("generic-modal-body").innerHTML = t, m.classList.remove("closing"), m.classList.add("open");
+    if (!wasOpen) originFrom(m);
 }
+
+/* Reflet et légère inclinaison des cartes KPI sous la souris (une mise à jour par image) */
+if (matchMedia("(hover: hover) and (pointer: fine)").matches && !REDUCED_MOTION) {
+    let raf = 0, last = null;
+    document.addEventListener("pointermove", ev => {
+        last = ev;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+            raf = 0;
+            const k = last.target.closest && last.target.closest(".kpi");
+            if (!k || document.documentElement.classList.contains("fx-lite")) return;
+            const r = k.getBoundingClientRect(), x = (last.clientX - r.left) / r.width, y = (last.clientY - r.top) / r.height;
+            k.style.setProperty("--mx", x * 100 + "%"); k.style.setProperty("--my", y * 100 + "%");
+            k.style.setProperty("--ry", ((x - .5) * 6).toFixed(2) + "deg"); k.style.setProperty("--rx", ((.5 - y) * 6).toFixed(2) + "deg");
+        });
+    }, { passive: true });
+}
+
+/* Effets visuels : auto (allégés si l'appareil est lent), complets ou allégés.
+   Le choix est gardé sur cet appareil. */
+const FX_LABEL = { auto: "Effets : auto", full: "Effets : complets", lite: "Effets : allégés" };
+function fxMode() { try { return localStorage.getItem("lp_fx") || "auto" } catch (_) { return "auto" } }
+function applyFx(slow) {
+    const mode = fxMode();
+    const lite = mode === "lite" || (mode === "auto" && (slow || FX_SLOW));
+    document.documentElement.classList.toggle("fx-lite", lite);
+    const b = $("fx-btn"); if (b) b.title = FX_LABEL[mode] + (mode === "auto" ? (lite ? " (allégés sur cet appareil)" : " (complets sur cet appareil)") : "") + ". Cliquer pour changer.";
+}
+let FX_SLOW = (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2 || !!(navigator.connection && navigator.connection.saveData);
+try { FX_SLOW = FX_SLOW || sessionStorage.getItem("lp_fx_slow") === "1" } catch (_) {}
+function cycleFx() {
+    const next = { auto: "full", full: "lite", lite: "auto" }[fxMode()];
+    try { localStorage.setItem("lp_fx", next) } catch (_) {}
+    applyFx(); toast(FX_LABEL[next]);
+}
+// Mesure de fluidité : si l'écran affiche moins de ~30 images/s pendant deux
+// secondes au démarrage, on passe en effets allégés (mode auto seulement).
+(function probeFx() {
+    applyFx();
+    if (FX_SLOW || fxMode() !== "auto") return;
+    const t = []; let prev = 0;
+    const tick = now => {
+        if (prev) t.push(now - prev);
+        prev = now;
+        if (t.length < 120) return requestAnimationFrame(tick);
+        t.sort((a, b) => a - b);
+        if (t[t.length >> 1] > 34) { FX_SLOW = true; try { sessionStorage.setItem("lp_fx_slow", "1") } catch (_) {} applyFx(); }
+    };
+    setTimeout(() => !document.hidden && requestAnimationFrame(tick), 1500);
+})();
 
 // Fenêtre avec titre, contenu et boutons (utilisée par « Nouveau client »).
 function modal(title, body, actions) {

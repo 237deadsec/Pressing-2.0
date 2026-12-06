@@ -68,7 +68,8 @@ router.delete('/:id', auth('expenses.manage'), async (req, res) => {
     WHERE id=$3 AND deleted_at IS NULL AND closing_day IS NULL RETURNING *`,
     [new Date().toISOString(), req.user.username, +req.params.id]);
   if (!e) return fail(res, 'Dépense introuvable', 404);
-  logActivity(req.user, 'delete_expense', 'expense', e.id, `${e.category} — ${e.label} : ${e.amount} F (saisie par ${e.created_by})`);
+  // Attendu avant de répondre : sinon une lecture du journal juste après peut ne pas voir la ligne.
+  await logActivity(req.user, 'delete_expense', 'expense', e.id, `${e.category} — ${e.label} : ${e.amount} F (saisie par ${e.created_by})`);
   res.json({ ok: true });
 });
 
