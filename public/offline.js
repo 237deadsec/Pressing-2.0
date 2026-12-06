@@ -940,6 +940,7 @@
     pill.innerHTML = '<i></i><span>' + txt + '</span>';
     pill.title = !online ? 'Pas de connexion Internet. Les saisies sont gardées sur cet appareil.' : 'Saisies hors ligne';
     document.documentElement.classList.toggle('is-offline', !online);
+    if (document.body) watchOnlineOnly();
   }
 
   const h = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1000,8 +1001,46 @@
     } catch (_) { /* hors ligne au chargement : on réessaiera */ }
   }
 
+  /* ── Boutons réservés au mode en ligne ───────────────────────────── */
+  // Hors ligne, ces actions (clôture, versements, prix, réglages, droits,
+  // suppressions, modification d'une commande, facture…) sont grisées avec
+  // « Nécessite Internet », au lieu d'échouer après le clic.
+  const ONLINE_ONLY = /^\s*(closeCash|saveDeposit|deleteDeposit|findDepositClosing|deleteExpense|saveCatalogItem|deleteCatalogItem|editCatalogItem|showCatalogModal|savePermissions|saveSettings|savePrintLayout|savePickupSettings|removeLogo|saveUser|editUser|showUserModal|resetPortalLink|revokePortalLink|exportClosing|exportReport|remindPush|showEditOrderModal|submitEditOrder|makeInvoice|showDebtEntry|saveDebts|cancelDebt|saveSub|showSubModal|doChangePwd)\(/;
+  function markOnlineOnly(root) {
+    (root || document).querySelectorAll('button[onclick], a[onclick]').forEach((b) => {
+      if (!ONLINE_ONLY.test(b.getAttribute('onclick') || '')) return;
+      if (!online) {
+        if (b.dataset.offOnly) return;
+        b.dataset.offOnly = b.disabled ? 'was' : '1';
+        b.disabled = true; b.classList.add('needs-net');
+        b.dataset.offTitle = b.title || ''; b.title = 'Nécessite Internet';
+      } else if (b.dataset.offOnly) {
+        if (b.dataset.offOnly !== 'was') b.disabled = false;
+        b.classList.remove('needs-net'); b.title = b.dataset.offTitle || '';
+        delete b.dataset.offOnly; delete b.dataset.offTitle;
+      }
+    });
+  }
+  let markTimer = null;
+  const mo = typeof MutationObserver === 'function' ? new MutationObserver(() => {
+    if (online || markTimer) return;
+    markTimer = setTimeout(() => { markTimer = null; markOnlineOnly(); }, 50);
+  }) : null;
+  function watchOnlineOnly() {
+    markOnlineOnly();
+    if (!mo) return;
+    if (!online) mo.observe(document.body, { childList: true, subtree: true });
+    else mo.disconnect();
+  }
+
   /* ── Événements ───────────────────────────────────────────────────── */
-  window.addEventListener('online', () => sync());
+  // Le système signale le retour du réseau : on vérifie tout de suite que le
+  // serveur répond (au lieu d'attendre la vérification des 20 s).
+  async function probe() {
+    try { await fetch('/api/version', { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(); }); setOnline(true); sync(); }
+    catch (_) { /* toujours hors ligne */ }
+  }
+  window.addEventListener('online', () => { if (!online) probe(); else sync(); });
   window.addEventListener('offline', () => setOnline(false));
   // Hors ligne ou saisies en attente : on vérifie le retour du réseau toutes les 20 s.
   setInterval(async () => {

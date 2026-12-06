@@ -49,9 +49,18 @@ test('hors ligne, le gérant consulte clients, fiche client, créances et abonne
   await nav(page, 'subscriptions');
   await expect(page.locator('#subs-body')).toContainText('Forfait Local');
 
+  // Clôture de caisse : réservée au mode en ligne, bouton grisé.
+  await nav(page, 'cash');
+  await expect(page.locator('button[onclick^="closeCash"]').first()).toBeDisabled();
+  await expect(page.locator('button[onclick^="closeCash"]').first()).toHaveAttribute('title', 'Nécessite Internet');
+
   await nav(page, 'dashboard');
   await expect(page.locator('#dash-stats')).toContainText('Ventes du jour');
   await noOfflineError(page);
 
+  // Retour du réseau : le bouton redevient utilisable.
   await context.setOffline(false);
+  await expect.poll(async () => (await state(page)).online, { timeout: 30_000 }).toBe(true);
+  await nav(page, 'cash');
+  await expect(page.locator('button[onclick^="closeCash"]').first()).toBeEnabled();
 });

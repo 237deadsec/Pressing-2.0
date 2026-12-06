@@ -69,13 +69,13 @@ test('le caissier se déconnecte puis se reconnecte pendant la coupure', async (
 
   await uiLogin(page, 'caissier', NEW_PWD('caissier'));
   await expect(page.locator('#app')).toBeVisible();
-  await offlineOrder(page, 'Client Session Hors Ligne');
+  await offlineOrder(page, 'Retour Caissier Coupure');
   await expect(page.locator('#net-pill')).toContainText('Hors ligne · 1');
 
   // ── Retour du réseau : même compte, la saisie part ──
   await context.setOffline(false);
   await expect.poll(async () => (await state(page)).queue, { timeout: 30_000 }).toBe(0);
-  const list = await api(page, 'GET', '/api/orders?status=all&q=Client%20Session%20Hors%20Ligne&page=1');
+  const list = await api(page, 'GET', '/api/orders?status=all&q=Retour%20Caissier%20Coupure&page=1');
   expect(list.orders).toHaveLength(1);
 });
 

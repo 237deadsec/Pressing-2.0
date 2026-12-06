@@ -634,6 +634,11 @@ td .muted, .muted { color: var(--ink-3) }
   font-weight: 600; cursor: pointer; white-space: nowrap }
 .net-pill[hidden] { display: none }
 .net-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok) }
+/* Hors ligne : actions réservées au mode en ligne (public/offline.js) */
+.needs-net { opacity: .45; cursor: not-allowed; position: relative }
+.needs-net::after { content: "Nécessite Internet"; position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap;
+  font-size: 11px; padding: 3px 8px; border-radius: 6px; background: var(--ink); color: var(--surface, #fff); opacity: 0; pointer-events: none; transition: opacity .15s }
+.needs-net:hover::after { opacity: 1 }
 .net-pill.off { background: var(--warn-l); border-color: var(--warn); color: var(--ink) }
 .net-pill.off i { background: var(--warn) }
 .net-pill.sync i { background: var(--pri); animation: netpulse 1.2s ease-in-out infinite }
