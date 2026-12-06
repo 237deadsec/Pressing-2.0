@@ -821,8 +821,9 @@ html[data-nav-dir="back"] .page.active { animation-name: pageInBack }
 .page.active:not(#p-dashboard) > :nth-child(n+4) > .card, .page.active:not(#p-dashboard) > .card:nth-child(n+4) { animation-delay: 150ms }
 
 /* Tableau de bord : barres en verre coloré, reflet qui balaie la carte « Ventes » */
-.chart .bar { fill: url(#barGrad); opacity: .55 }
-.chart .bar.today { opacity: 1 }
+/* Seul le graphique du tableau de bord définit #barGrad (pas celui des Rapports) */
+#dash-chart .bar { fill: url(#barGrad); opacity: .55 }
+#dash-chart .bar.today, #dash-chart .bar.hl { opacity: 1 }
 .kpi .sheen { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; overflow: hidden }
 .kpi .sheen::before { content: ""; position: absolute; top: -20%; bottom: -20%; width: 40%; left: -60%; transform: skewX(-18deg);
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent) }
