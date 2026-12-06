@@ -37,6 +37,9 @@ let U = null,
     // Numéro WhatsApp : uniquement des chiffres, sinon un numéro saisi avec " sortait de l'attribut href.
     // Numéro camerounais saisi sans indicatif (9 chiffres) : wa.me exige l'indicatif 237.
     waPhone = t => { const d = String(t ?? "").replace(/\D/g, ""); return d.length === 9 ? "237" + d : d },
+    // Fin des messages WhatsApp aux clients : lien de téléchargement de l'application Android.
+    // Sur iPhone, le lien de suivi du message suffit (application web).
+    appInvite = () => `\n\nSur Android, installez l'application ${S.shop_name || "Light Pressing"} pour suivre vos commandes et recevoir les notifications :\n${location.origin}/app\nSur iPhone : ouvrez le lien de suivi ci-dessus, puis Partager > « Sur l'écran d'accueil ».`,
     esc = t => String(t ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"),
     api = async (t, e = {}, data) => {
         // Accepte aussi la forme api(url, "POST", données) utilisée par les écrans
@@ -853,7 +856,7 @@ function showReceipt(t, e, opts) {
         const link = t.portal_url || location.origin + "/suivi/" + t.track_token;
         const intro = t.portal_url ? "Suivez toutes vos commandes dans votre espace client :" : "Suivez l'avancement ici :";
         const keep = t.portal_url && t.portal_link_new ? "\nGardez ce lien : il reste valable pour vos prochains dépôts.\n" : "";
-        const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\n${intro}\n${link}\n${keep}\nMerci pour votre confiance !`);
+        const msg = encodeURIComponent(`Bonjour ${t.client_name},\nVotre dépôt ${t.code} a été enregistré chez ${shop}.\n\n${intro}\n${link}\n${keep}\nMerci pour votre confiance !${appInvite()}`);
         wa = `<a href="https://wa.me/${waPhone(t.phone)}?text=${msg}" target="_blank" rel="noopener" onclick="markPortalSent(${+t.client_id || 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> Envoyer sur WhatsApp</a>`;
     }
     // Commande déjà encaissée : sa facture existe, on peut la sortir tout de suite.
@@ -947,7 +950,7 @@ async function showOrder(t) {
             a.service === "repassage" && "pret" === t && "detachage" === a.stage
               ? s += `<button class="btn btn-sm" onclick="advanceIroning(${a.id})">▶ Repassage</button>`
               : s += `<button class="btn btn-sm" onclick="changeStatus(${a.id},'${t}')">${e}</button>`
-        }), "depose"===a.status&&hasPerm('orders.edit')&&(!a.invoice_no||"gerant"===U.role)&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), !a.invoice_no && "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="makeInvoice(${a.id})">${icon("receipt")} Établir la facture</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && (a.portal_url || a.track_token) && a.phone && (e = a.portal_url || location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\n" + (a.portal_url ? "Suivez votre commande " + a.code + " et toutes vos commandes dans votre espace client :\n" : "Suivez votre commande " + a.code + " ici :\n") + e), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" rel="noopener" onclick="markPortalSent(${a.portal_url ? +a.client_id : 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
+        }), "depose"===a.status&&hasPerm('orders.edit')&&(!a.invoice_no||"gerant"===U.role)&&(s+=`<button class="btn-o btn-sm" onclick="showEditOrderModal(${a.id})"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></svg> Éditer</button>`), l && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="changeStatus(${a.id},'annule')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Annuler</button>`), a.kind === "dette" && "annule" !== a.status && !a.paid_total && hasPerm("debts.create") && (s += `<button class="btn-o btn-sm btn-danger-ghost" onclick="cancelDebt(${a.id})">Annuler la dette</button>`), "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'depot')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Bon</button>`), !a.invoice_no && "annule" !== a.status && a.kind !== "dette" && (s += `<button class="btn-o btn-sm" onclick="makeInvoice(${a.id})">${icon("receipt")} Établir la facture</button>`), a.invoice_no && (s += `<button class="btn-o btn-sm" onclick="printOrder(${a.id},'facture')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/><path d="M17 12h.01"/></svg> Facture</button>`), a.kind !== "dette" && (a.portal_url || a.track_token) && a.phone && (e = a.portal_url || location.origin + "/suivi/" + a.track_token, o = waPhone(a.phone), i = encodeURIComponent("Bonjour " + a.client_name + ",\n" + (a.portal_url ? "Suivez votre commande " + a.code + " et toutes vos commandes dans votre espace client :\n" : "Suivez votre commande " + a.code + " ici :\n") + e + appInvite()), s = s + `<a href="https://wa.me/${o}?text=${i}" target="_blank" rel="noopener" onclick="markPortalSent(${a.portal_url ? +a.client_id : 0})" class="btn btn-sm" style="background:#25D366;border:none;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:#fff"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg> WhatsApp</a>` + `<button class="btn-o btn-sm" onclick="navigator.clipboard.writeText('${e}');toast('Lien copié !','ok')"><svg class="svg-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Copier lien suivi</button>`), s += "</div></div>", $("order-detail-content").innerHTML = s
     } catch (t) {
         toast(t.message, "err"), nav("orders")
     }
@@ -2852,7 +2855,7 @@ function pickupMessage(o) {
     m += `\nNous vous attendons !`;
     if (o.link) m += `\nSuivre vos commandes : ${o.link}`;
     if (S.shop_phone) m += `\nAppel / WhatsApp : ${S.shop_phone}`;
-    return m;
+    return m + appInvite();
 }
 
 async function remindWhatsApp(i) {
@@ -3032,7 +3035,7 @@ function portalWaUrl(r) {
     if (p.length === 9) p = '237' + p;
     var msg = 'Bonjour ' + r.name + ',\nVoici votre espace personnel pour suivre vos vêtements chez ' + (S.shop_name || 'Light Pressing') +
         ' : étapes, montant restant à payer et notifications.\n\n' + r.url +
-        '\n\nOuvrez-le sur votre téléphone puis installez-le sur l\u2019écran d\u2019accueil.';
+        appInvite();
     return 'https://wa.me/' + p + '?text=' + encodeURIComponent(msg);
 }
 async function sendPortalLink(id) {

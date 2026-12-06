@@ -235,6 +235,49 @@ describe('base vierge', () => {
     await businessFlow(srv, name);
   });
 
+  test('applications natives : assetlinks, téléchargement, ouverture de l\'APK', async () => {
+    const NATIVE = require('../src/native-apps.json');
+    const get = (url, headers = {}) => fetch(srv.base + url, { headers, redirect: 'manual' });
+    // Android vérifie ce fichier pour ouvrir l'APK en plein écran et lui confier les liens du site.
+    let r = await get('/.well-known/assetlinks.json');
+    assert.equal(r.status, 200);
+    const links = await r.json();
+    assert.equal(links[0].target.package_name, 'cm.lightpressing.app');
+    assert.deepEqual(links[0].target.sha256_cert_fingerprints, NATIVE.androidSha256);
+    assert.match(NATIVE.androidSha256[0], /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+    // Téléchargements : dernière version publiée sur GitHub Releases.
+    r = await get('/app/android');
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get('location'), NATIVE.releasesBase + 'LightPressing.apk');
+    r = await get('/app/windows');
+    assert.equal(r.headers.get('location'), NATIVE.releasesBase + 'LightPressing-Setup.exe');
+    // Page de téléchargement : la carte de l'appareil passe en premier.
+    r = await get('/app', { 'user-agent': 'Mozilla/5.0 (Linux; Android 14; SM-A145F)' });
+    let html = await r.text();
+    assert.equal(r.status, 200);
+    assert.ok(html.indexOf('/app/android') < html.indexOf('iPhone'), 'Android en premier sur un téléphone Android');
+    r = await get('/app', { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' });
+    html = await r.text();
+    assert.ok(html.indexOf('iPhone') < html.indexOf('/app/android'), 'iPhone en premier sur un iPhone');
+    // Ouverture de l'APK : personnel connecté → caisse ; client connecté → espace client ; sinon choix.
+    r = await get('/demarrer?source=android&apk=' + NATIVE.androidVersionCode, { cookie: 'pp_session=x' });
+    assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/');
+    r = await get('/demarrer?apk=' + NATIVE.androidVersionCode, { cookie: 'pp_client=x' });
+    assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/client/');
+    // Sans cookie visible : un second passage interne (cookie SameSite=Strict), puis le choix.
+    r = await get('/demarrer?apk=' + NATIVE.androidVersionCode);
+    assert.match(await r.text(), new RegExp('location.replace\\("/demarrer\\?again=1&apk=' + NATIVE.androidVersionCode));
+    r = await get('/demarrer?again=1&apk=' + NATIVE.androidVersionCode);
+    html = await r.text();
+    assert.equal(r.status, 200);
+    assert.match(html, /Je suis client/); assert.match(html, /Personnel du pressing/);
+    // Ancien APK : proposition de mise à jour avant d'entrer.
+    r = await get('/demarrer?apk=0', { cookie: 'pp_session=x' });
+    html = await r.text();
+    assert.equal(r.status, 200);
+    assert.match(html, /Nouvelle version disponible/); assert.match(html, /href="\/">Plus tard/);
+  });
+
   test('les permissions fines sont appliquées par le serveur', async () => {
     const gerant = await login(srv.base, 'gerant', 'nouveau-mdp');
     const caissier = await login(srv.base, 'caissier', '1234');
