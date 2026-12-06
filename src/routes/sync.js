@@ -2,8 +2,9 @@
 /* ══════════════════════════════════════════════════════════════════
    Mode hors ligne de la caisse
 
-   GET  /api/offline/snapshot : ce dont la caisse a besoin pour travailler sans
-        Internet (commandes en cours avec paiements et étapes, clients).
+   GET  /api/offline/snapshot : la base locale de l'appareil, pour travailler sans
+        Internet : commandes en cours, impayées ou des 30 derniers jours (avec
+        paiements et étapes), tous les clients (fiche complète), abonnements.
    POST /api/offline/sync     : rejoue, dans l'ordre, les opérations saisies hors
         ligne (création de commande, encaissement, changement d'étape).
 
@@ -20,10 +21,11 @@ const { addPayment } = require('./payments');
 
 const router = Router();
 const MAX_OPS = 20;
-const SNAPSHOT_LIMIT = 1500;
+const SNAPSHOT_LIMIT = 3000;
+const SNAPSHOT_DAYS = 30;
 
-router.get('/snapshot', auth('orders.view'), async (_req, res) => {
-  const since = localDate(new Date(Date.now() - 7 * 86400e3));
+router.get('/snapshot', auth('orders.view'), async (req, res) => {
+  const since = localDate(new Date(Date.now() - SNAPSHOT_DAYS * 86400e3));
   // Commandes encore utiles au comptoir : pas encore remises, pas soldées, ou récentes.
   const rows = await qAll(`
     SELECT o.*, COALESCE(p.t, 0)::int AS paid_total FROM orders o
@@ -44,9 +46,18 @@ router.get('/snapshot', auth('orders.view'), async (_req, res) => {
     o.status_history = H[o.id] || [];
     o.balance = o.total - o.paid_total;
   }
-  const clients = await qAll('SELECT id, name, phone FROM clients ORDER BY name LIMIT 5000');
+  const u = req.user;
+  const full = hasPermission(u.role, 'clients.view');
+  const clients = await qAll(full
+    ? `SELECT id, name, phone, COALESCE(email,'') email, COALESCE(address,'') address, COALESCE(notes,'') notes
+       FROM clients ORDER BY name LIMIT 5000`
+    : 'SELECT id, name, phone FROM clients ORDER BY name LIMIT 5000');
+  const subscriptions = hasPermission(u.role, 'subscriptions.view')
+    ? await qAll(`SELECT s.*, c.name AS client_name, c.phone AS client_phone
+        FROM subscriptions s JOIN clients c ON c.id=s.client_id ORDER BY s.id DESC LIMIT 2000`)
+    : undefined;
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ at: new Date().toISOString(), orders: rows, clients });
+  res.json({ at: new Date().toISOString(), days: SNAPSHOT_DAYS, orders: rows, clients, subscriptions });
 });
 
 async function resolveOrderId(op) {

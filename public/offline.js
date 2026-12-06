@@ -192,6 +192,52 @@
   }
 
   /* ── Lecture hors ligne ───────────────────────────────────────────── */
+  // Hors ligne, chaque écran affiche la donnée la plus récente gardée sur
+  // l'appareil : la copie de la base locale (snapshot) ou la dernière réponse
+  // du serveur pour cet écran, selon laquelle est la plus fraîche.
+  let lastStale = 0;
+  function staleNote(at, filtered) {
+    if (Date.now() - lastStale < 60e3) return;
+    lastStale = Date.now();
+    const t = at ? new Date(at).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+    toastMsg('Hors ligne : données ' + (t ? 'du ' + t : 'gardées sur l\'appareil')
+      + (filtered ? ' (dernière recherche enregistrée, filtres non appliqués)' : ''), 'err');
+  }
+  const snapAt = () => (snap && snap.at ? Date.parse(snap.at) : 0);
+  // Dernière réponse gardée pour la même adresse sans tenir compte des filtres.
+  async function samePath(path) {
+    const keys = (meta.cacheKeys || []).filter((k) => k.split('?')[0] === path);
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const c = await get('c:' + keys[i]);
+      if (c) return c;
+    }
+    return null;
+  }
+  const paidOf = (o) => (o.payments || []).reduce((t, p) => t + (+p.amount || 0), 0);
+  function snapClientOrders(id) {
+    return ((snap && snap.orders) || []).filter((o) => o.client_id === id).map(overlay);
+  }
+  function snapClient(id) {
+    const c = ((snap && snap.clients) || []).find((x) => x.id === id);
+    if (!c) return null;
+    const os = snapClientOrders(id), live = os.filter((o) => o.status !== 'annule');
+    const due = live.reduce((t, o) => t + Math.max(0, o.total - paidOf(o)), 0);
+    const prior = live.filter((o) => o.kind === 'dette').reduce((t, o) => t + Math.max(0, o.total - paidOf(o)), 0);
+    return Object.assign({ email: '', address: '', notes: '' }, c, {
+      total_orders: os.filter((o) => o.kind !== 'dette').length,
+      ca: live.filter((o) => o.kind !== 'dette').reduce((t, o) => t + o.total, 0),
+      due, prior_due: prior, partial: true,
+      orders: os.slice(0, 50).map((o) => ({ id: o.id, code: o.code, type: o.type, kind: o.kind, debt_note: o.debt_note,
+        total: o.total, status: o.status, day: o.day, promise_date: o.promise_date, paid: paidOf(o), balance: o.total - paidOf(o) }))
+    });
+  }
+  function snapClientList() {
+    return ((snap && snap.clients) || []).map((c) => {
+      const x = snapClient(c.id);
+      return { id: c.id, name: c.name, phone: c.phone, n: x.total_orders, ca: x.ca, due: x.due, prior_due: x.prior_due };
+    }).sort((a, b) => b.ca - a.ca);
+  }
+
   async function offlineGet(url) {
     const path = url.split('?')[0];
     let m;
@@ -205,12 +251,56 @@
     if (path === '/api/orders') return listOrders(url);
     if (path === '/api/clients/search') {
       const qq = (new URL(url, location.origin).searchParams.get('q') || '').toLowerCase();
-      return ((snap && snap.clients) || []).filter((c) => c.name.toLowerCase().includes(qq) || String(c.phone || '').includes(qq)).slice(0, 10);
+      return ((snap && snap.clients) || []).filter((c) => c.name.toLowerCase().includes(qq) || String(c.phone || '').includes(qq))
+        .slice(0, 10).map((c) => ({ id: c.id, name: c.name, phone: c.phone }));
     }
     if (path === '/api/catalog') return catalog();
     const c = await get('c:' + url);
-    if (c) return c.data;
+    // Fiches et listes que la base locale sait reconstruire : on prend la plus récente.
+    const fresher = !c || snapAt() > c.at;
+    if (fresher && snap && snap.clients && snap.clients[0] && 'notes' in snap.clients[0]) {
+      if (path === '/api/clients') { staleNote(snap.at); return snapClientList(); }
+      if ((m = path.match(/^\/api\/clients\/(\d+)$/))) {
+        const x = snapClient(+m[1]);
+        if (x) { staleNote(snap.at); return x; }
+      }
+    }
+    if (fresher && path === '/api/subscriptions' && snap && snap.subscriptions) { staleNote(snap.at); return clone(snap.subscriptions); }
+    if (c) { staleNote(c.at); return c.data; }
+    const sp = await samePath(path);
+    if (sp) { staleNote(sp.at, true); return sp.data; }
     throw offErr();
+  }
+
+  /* ── Base locale tenue à jour en arrière-plan ─────────────────────── */
+  // Pendant que le réseau est là, l'appareil recharge les écrans principaux
+  // (selon les droits de l'utilisateur) et ceux déjà consultés : une coupure
+  // trouve ainsi chaque écran prêt, même jamais ouvert ce jour-là.
+  const WARM = [
+    ['stats.view', '/api/stats'], ['stats.view', '/api/late-orders'],
+    ['creances.view', '/api/creances'], ['orders.view', '/api/reminders'], ['orders.view', '/api/reminders/links'],
+    ['subscriptions.view', '/api/subscriptions'], ['clients.view', '/api/clients?limit=500'],
+    ['expenses.create', '/api/expenses/meta'], ['cash.close', '/api/cash/history'], [null, '/api/permissions/me']
+  ];
+  const WARM_EVERY = 20 * 60e3;
+  let warming = false;
+  async function warm(raw, force) {
+    await ready;
+    if (warming || !online || !raw || document.hidden) return;
+    if (!force && Date.now() - (meta.warmAt || 0) < WARM_EVERY) return;
+    warming = true;
+    try {
+      const P = perms();
+      const urls = WARM.filter(([p]) => !p || P[p]).map(([, u]) => u);
+      for (const k of (meta.cacheKeys || []).slice(-30)) if (!urls.includes(k) && !/\/api\/(orders\/|cash\/report)/.test(k)) urls.push(k);
+      for (const u of urls) {
+        if (!online) break;
+        try { cachePut(u, await timed(raw, u, {}, 15000)); }
+        catch (e) { if (isNetErr(e)) break; /* droit retiré, écran supprimé : on passe */ }
+      }
+      meta.warmAt = Date.now();
+      await set('meta', meta).catch(() => {});
+    } finally { warming = false; }
   }
 
   /* ── Saisie hors ligne : construction des opérations ──────────────── */
@@ -442,7 +532,7 @@
     meta.userId = data.user.id;
     await set('meta', meta).catch(() => {});
     authNeeded = false;
-    setTimeout(() => { refreshSnapshot(raw); sync(); render(); cacheShell(); }, 0);
+    setTimeout(() => { refreshSnapshot(raw).then(() => warm(raw, true)); sync(); render(); cacheShell(); }, 0);
   }
 
   /* ── Synchronisation ──────────────────────────────────────────────── */
@@ -608,7 +698,7 @@
     }
   }, 20000);
   // Copie des commandes en cours rafraîchie toutes les 5 minutes.
-  setInterval(() => { if (online && RAW) refreshSnapshot(RAW); }, 5 * 60e3);
+  setInterval(() => { if (online && RAW) { refreshSnapshot(RAW); warm(RAW); } }, 5 * 60e3);
   document.addEventListener('DOMContentLoaded', () => ready.then(render));
   ready.then(render);
 
@@ -616,6 +706,6 @@
     call(url, opts, raw) { RAW = RAW || raw; return call(url, opts || {}, raw); },
     peek,
     sync, dismiss, beforeLogout, showPanel,
-    state: () => ({ online, queue: queue.length, conflicts: conflicts.length, syncing, authNeeded, snapAt: snap && snap.at, shell: meta.shell })
+    state: () => ({ online, queue: queue.length, conflicts: conflicts.length, syncing, authNeeded, snapAt: snap && snap.at, warmAt: meta.warmAt || null, shell: meta.shell })
   };
 })();
