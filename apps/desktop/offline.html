@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Light Pressing — pas de connexion</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+body{font-family:Segoe UI,system-ui,sans-serif;background:#eef1f7;color:#0b1020;display:grid;place-items:center;height:100vh;margin:0}
+.c{background:#fff;border-radius:16px;padding:32px 40px;max-width:460px;text-align:center;box-shadow:0 10px 30px rgba(11,16,32,.08)}
+h1{font-size:20px;margin:0 0 8px}p{color:#4a5368;line-height:1.5}
+button{background:#2f5df4;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:15px;cursor:pointer}
+</style></head><body><div class="c">
+<h1>Pas de connexion Internet</h1>
+<p>L'application n'a jamais été ouverte sur cet ordinateur : il faut Internet la première fois. Ensuite, la caisse fonctionne aussi hors ligne.</p>
+<button id="r">Réessayer</button>
+<p style="font-size:13px">Nouvel essai automatique toutes les 15 secondes.</p>
+</div><script>
+var u = new URLSearchParams(location.search).get('url') || 'https://pressing-light.vercel.app/';
+if (!/^https:\/\/pressing-light\.vercel\.app\//.test(u)) u = 'https://pressing-light.vercel.app/';
+function go(){ location.href = u; }
+document.getElementById('r').onclick = go; setTimeout(go, 15000);
+</script></body></html>

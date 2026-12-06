@@ -1,0 +1,8 @@
+{
+  "_doc": "Versions des applications natives (Android + Windows). Augmenter version ET androidVersionCode pour publier une nouvelle version : la CI compile et publie sur GitHub Releases au merge sur main. Voir docs/APPS-NATIVES.md.",
+  "version": "1.0.0",
+  "androidVersionCode": 1,
+  "androidPackage": "cm.lightpressing.app",
+  "androidSha256": ["43:C3:7D:D8:2E:AB:60:C9:B1:83:84:54:63:27:88:1B:19:97:1F:B6:C4:97:48:7D:3A:59:C1:2D:C0:8D:04:97"],
+  "releasesBase": "https://github.com/237deadsec/Pressing-2.0/releases/latest/download/"
+}
