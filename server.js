@@ -56,6 +56,7 @@ app.use((req, res, next) => {
 // index.html, app.js et /api/version : servis par src/shell.js (versionnés, voir ce fichier).
 app.use(shellRouter);
 app.use(portalPagesRouter); // espace client /client/ (PWA séparée)
+app.use(require('./src/routes/apps')); // apps natives : /app, /demarrer, assetlinks (docs/APPS-NATIVES.md)
 
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,

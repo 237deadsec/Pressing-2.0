@@ -53,6 +53,9 @@ test('commande par article : création, statuts jusqu\'à la livraison, facture'
   await page.click('#submit-order-btn');
   await expect(sheet(page)).toContainText('Awa Mballa');
   await expect(modal(page).locator('a[href^="https://wa.me/237690112233?"]')).toHaveCount(1);
+  // Le message au client contient aussi le lien de téléchargement de l'app Android.
+  const bonWa = await modal(page).locator('a[href^="https://wa.me/237690112233?"]').getAttribute('href');
+  expect(decodeURIComponent(bonWa)).toContain(new URL(page.url()).origin + '/app');
   await page.evaluate(() => closeModal());
   await expect(page.locator('#cart-section')).toBeHidden();
 
@@ -295,6 +298,7 @@ test('linge prêt à retirer : liste, relance WhatsApp préparée et tracée', a
   const url = await page.evaluate(() => window.__opened[0]);
   expect(url).toMatch(/^https:\/\/wa\.me\/237677889900\?text=/);
   expect(decodeURIComponent(url)).toContain(o.code);
+  expect(decodeURIComponent(url)).toMatch(/installez l'application[\s\S]*\/app\n/);
   await expect(row).toContainText('dernière WhatsApp');
   await expect(page.locator('#pickup-settings')).toBeVisible();
   await page.reload();
