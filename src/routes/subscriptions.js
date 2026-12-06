@@ -1,5 +1,5 @@
 const { Router } = require('../router');
-const { q1, qAll } = require('../db');
+const { pool, q1, qAll } = require('../db');
 const { localDate, DATE_RE } = require('../config');
 const { logActivity } = require('../helpers');
 const { auth } = require('../middleware');
@@ -48,22 +48,54 @@ router.put('/:id', auth('subscriptions.manage'), async (req, res) => {
   res.json(row);
 });
 
+/* Consommation de crédits d'un abonnement. Partagée avec la synchronisation
+   hors ligne : off.uuid (table subscription_uses) empêche un double débit au
+   rejeu ; un crédit déjà consommé ailleurs pendant la coupure est refusé et
+   signalé à l'appareil. */
+async function useSubscription(user, id, rawQty, off = {}) {
+  const { OpError, offlineTime, UUID_RE } = require('./orders');
+  const sub = await q1('SELECT * FROM subscriptions WHERE id=$1', [id]);
+  if (!sub) throw new OpError('Abonnement introuvable', 404);
+  const qty = Math.floor(+(rawQty || 1));
+  if (!(qty >= 1 && qty <= 1000)) throw new OpError('Quantité invalide');
+  const uuid = UUID_RE.test(off.uuid || '') ? off.uuid : null;
+  if (uuid && await q1('SELECT 1 FROM subscription_uses WHERE client_uuid=$1', [uuid])) return { row: sub, duplicate: true };
+  if (sub.status !== 'actif') throw new OpError(off.at ? 'Abonnement plus actif (épuisé ou expiré pendant la coupure)' : 'Abonnement non actif');
+  const at = off.at ? offlineTime(off.at) : null;
+  const db = await pool.connect();
+  let row;
+  try {
+    await db.query('BEGIN');
+    if (uuid) {
+      const ins = await db.query(`INSERT INTO subscription_uses(client_uuid, subscription_id, quantity, used_at, used_by)
+        VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [uuid, id, qty, (at || new Date()).toISOString(), user.username]);
+      if (!ins.rowCount) { await db.query('ROLLBACK'); return { row: sub, duplicate: true }; }
+    }
+    // Une seule requête conditionnelle : deux caisses qui consomment en même
+    // temps ne peuvent pas dépasser le forfait.
+    row = (await db.query(`UPDATE subscriptions SET used_articles = used_articles + $1,
+        status = CASE WHEN used_articles + $1 >= total_articles THEN 'épuisé' ELSE 'actif' END
+      WHERE id=$2 AND status='actif' AND used_articles + $1 <= total_articles RETURNING *`, [qty, id])).rows[0];
+    if (!row) throw new OpError(off.at ? 'Crédit insuffisant : déjà consommé ailleurs pendant la coupure' : 'Crédit insuffisant');
+    await db.query('COMMIT');
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { db.release(); }
+  logActivity(user, 'use_subscription', 'subscription', id, `${qty} article(s) utilisé(s) — ${row.used_articles}/${sub.total_articles}${at ? ' (saisi hors ligne)' : ''}`);
+  return { row, duplicate: false };
+}
+
 /* POST /:id/use — use subscription credits */
 router.post('/:id/use', auth('subscriptions.use'), async (req, res) => {
-  const sub = await q1('SELECT * FROM subscriptions WHERE id=$1', [+req.params.id]);
-  if (!sub) return res.status(404).json({ error: 'Abonnement introuvable' });
-  if (sub.status !== 'actif') return res.status(400).json({ error: 'Abonnement non actif' });
-  const qty = Math.floor(+(req.body?.quantity || 1));
-  if (!(qty >= 1 && qty <= 1000)) return res.status(400).json({ error: 'Quantité invalide' });
-  // Une seule requête conditionnelle : deux caisses qui consomment en même
-  // temps ne peuvent pas dépasser le forfait.
-  const row = await q1(`UPDATE subscriptions SET used_articles = used_articles + $1,
-      status = CASE WHEN used_articles + $1 >= total_articles THEN 'épuisé' ELSE 'actif' END
-    WHERE id=$2 AND status='actif' AND used_articles + $1 <= total_articles RETURNING *`, [qty, +req.params.id]);
-  if (!row) return res.status(400).json({ error: 'Crédit insuffisant' });
-  const newUsed = row.used_articles;
-  logActivity(req.user, 'use_subscription', 'subscription', +req.params.id, `${qty} article(s) utilisé(s) — ${newUsed}/${sub.total_articles}`);
-  res.json(row);
+  const { OpError } = require('./orders');
+  try {
+    res.json((await useSubscription(req.user, +req.params.id, req.body?.quantity, { uuid: req.body?.client_uuid })).row);
+  } catch (e) {
+    if (e instanceof OpError) return res.status(e.status).json({ error: e.message });
+    throw e;
+  }
 });
 
 module.exports = router;
+module.exports.useSubscription = useSubscription;

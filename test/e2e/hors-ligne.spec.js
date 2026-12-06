@@ -64,8 +64,8 @@ test('trois jours de coupure : la caisse continue, puis tout part au serveur une
   await page.reload();
   await expect(page.locator('#app')).toBeVisible();
   await expect(page.locator('#net-pill')).toContainText('· 3');
-  // Saisie impossible hors ligne : message clair, rien d'envoyé à moitié.
-  const msg = await page.evaluate(() => api('/api/clients', 'POST', { name: 'X' }).then(() => 'ok', (e) => e.message));
+  // Action réservée au mode en ligne (clôture de caisse) : message clair, rien d'envoyé à moitié.
+  const msg = await page.evaluate(() => api('/api/cash/close', 'POST', {}).then(() => 'ok', (e) => e.message));
   expect(msg).toContain('Pas de connexion Internet');
 
   // ── Retour du réseau ──

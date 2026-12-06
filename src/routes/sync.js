@@ -6,7 +6,9 @@
         Internet : commandes en cours, impayées ou des 30 derniers jours (avec
         paiements et étapes), tous les clients (fiche complète), abonnements.
    POST /api/offline/sync     : rejoue, dans l'ordre, les opérations saisies hors
-        ligne (création de commande, encaissement, changement d'étape).
+        ligne : commande, encaissement, étape, détachage terminé, fiche client
+        (création, modification), règlement global d'un client, crédit
+        d'abonnement, dépense, lien client envoyé.
 
    Chaque opération porte un identifiant unique : la renvoyer deux fois (réseau
    coupé pendant la réponse, deux onglets) ne l'enregistre qu'une fois.
@@ -18,6 +20,10 @@ const { fail, hasPermission, localDate } = require('../config');
 const { auth } = require('../middleware');
 const orders = require('./orders');
 const { addPayment } = require('./payments');
+const clients = require('./clients');
+const { useSubscription } = require('./subscriptions');
+const { createExpense } = require('./expenses');
+const { markLinkSent } = require('./reminders');
 
 const router = Router();
 const MAX_OPS = 20;
@@ -92,8 +98,55 @@ async function runOp(req, op) {
     if (!hasPermission(u.role, 'orders.status') && !hasPermission(u.role, 'orders.cancel'))
       throw new orders.OpError('Changement de statut non autorisé', 403);
     const id = await resolveOrderId(op);
+    // Annuler une commande déjà payée ou facturée : seulement en ligne (décision
+    // du 2026-12-06) ; hors ligne, c'est l'action la plus facile à détourner.
+    if (op.status === 'annule' && !(await q1('SELECT 1 FROM status_history WHERE client_uuid=$1', [op.id]))) {
+      const o = await q1(`SELECT o.invoice_no, COALESCE((SELECT SUM(amount) FROM payments WHERE order_id=o.id),0)::int paid
+        FROM orders o WHERE o.id=$1`, [id]);
+      if (o && (o.paid > 0 || o.invoice_no))
+        throw new orders.OpError('Annulation refusée : une commande déjà payée ou facturée s\'annule en ligne, par le gérant');
+    }
     const r = await orders.changeOrderStatus(u, id, op.status, op.note, off);
     return { order_id: id, code: r.order.code, duplicate: r.duplicate, warnings: [] };
+  }
+  const need = (perm, msg) => { if (!hasPermission(u.role, perm)) throw new orders.OpError(msg, 403); };
+  const b = op.body || {};
+  if (op.kind === 'stage') {
+    need('orders.status', 'Changement d\'étape non autorisé');
+    const id = await resolveOrderId(op);
+    const r = await orders.advanceStage(u, id, off);
+    return { order_id: id, code: r.order.code, duplicate: r.duplicate, warnings: [] };
+  }
+  if (op.kind === 'client') {
+    need('clients.create', 'Création de fiche client non autorisée');
+    const r = await clients.createClient(u, b, off);
+    return { client_id: r.client.id, duplicate: r.duplicate, warnings: r.duplicate ? ['Fiche déjà existante : rattachée à celle du serveur'] : [] };
+  }
+  if (op.kind === 'client_edit') {
+    need('clients.edit', 'Modification de fiche client non autorisée');
+    const c = await clients.updateClient(u, +op.client_id, b, off);
+    return { client_id: c.id, duplicate: false, warnings: [] };
+  }
+  if (op.kind === 'cpay') {
+    need('payments.create', 'Encaissement non autorisé');
+    const r = await clients.payClient(u, +op.client_id, op.amount, op.method, off);
+    return { client_id: +op.client_id, duplicate: r.duplicate, warnings: r.warnings };
+  }
+  if (op.kind === 'sub_use') {
+    need('subscriptions.use', 'Utilisation d\'abonnement non autorisée');
+    const r = await useSubscription(u, +op.subscription_id, op.quantity, off);
+    return { subscription_id: +op.subscription_id, duplicate: r.duplicate, warnings: [] };
+  }
+  if (op.kind === 'expense') {
+    need('expenses.create', 'Saisie de dépense non autorisée');
+    const r = await createExpense(u, b, off);
+    return { expense_id: r.expense.id, duplicate: r.duplicate, warnings: r.warnings };
+  }
+  if (op.kind === 'link_sent') {
+    need('orders.view', 'Accès refusé');
+    const at = orders.offlineTime(op.at);
+    await markLinkSent(op.client_id, at);
+    return { client_id: +op.client_id, duplicate: false, warnings: [] };
   }
   throw new orders.OpError('Opération inconnue');
 }
