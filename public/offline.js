@@ -60,7 +60,7 @@
     ? navigator.locks.request(name, fn) : fn();
 
   /* ── État ─────────────────────────────────────────────────────────── */
-  let queue = [], conflicts = [], snap = null, meta = {}, idmap = {};
+  let queue = [], conflicts = [], snap = null, meta = {}, idmap = {}, accounts = {};
   let online = navigator.onLine !== false, syncing = false, authNeeded = false, lastNotice = null;
   const CACHE_MAX = 60;
 
@@ -71,6 +71,7 @@
       snap = (await get('snap')) || null;
       meta = (await get('meta')) || {};
       idmap = (await get('idmap')) || {};
+      accounts = (await get('accounts')) || {};
     } catch (_) { /* stockage indisponible : mode en mémoire */ }
     if (!meta.device) {
       const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -115,7 +116,7 @@
     if (online === v) return;
     online = v;
     render();
-    if (v) { toastMsg('Connexion rétablie', 'ok'); sync(); }
+    if (v) { toastMsg('Connexion rétablie', 'ok'); if (meta.offlineUid) reconcile(RAW); else sync(); }
     else toastMsg('Hors ligne : la caisse continue, les saisies seront envoyées au retour du réseau', 'err');
   }
 
@@ -255,7 +256,14 @@
         .slice(0, 10).map((c) => ({ id: c.id, name: c.name, phone: c.phone }));
     }
     if (path === '/api/catalog') return catalog();
-    const c = await get('c:' + url);
+    if (path === '/api/bootstrap') {
+      if (meta.loggedOut) throw Object.assign(new Error('Non connecté'), { status: 401 });
+      if (offUser()) return clone(offUser().boot);
+    }
+    // Session hors ligne d'un autre compte : les copies d'écrans du compte
+    // précédent ne lui sont pas montrées, seulement la base locale.
+    const foreign = meta.offlineUid && meta.offlineUid !== meta.userId;
+    const c = foreign ? null : await get('c:' + url);
     // Fiches et listes que la base locale sait reconstruire : on prend la plus récente.
     const fresher = !c || snapAt() > c.at;
     if (fresher && snap && snap.clients && snap.clients[0] && 'notes' in snap.clients[0]) {
@@ -267,6 +275,7 @@
     }
     if (fresher && path === '/api/subscriptions' && snap && snap.subscriptions) { staleNote(snap.at); return clone(snap.subscriptions); }
     if (c) { staleNote(c.at); return c.data; }
+    if (foreign) throw Object.assign(new Error('Écran non disponible hors ligne pour ce compte'), { offline: true });
     const sp = await samePath(path);
     if (sp) { staleNote(sp.at, true); return sp.data; }
     throw offErr();
@@ -357,6 +366,7 @@
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     await withLock('lp-queue', async () => {
       await reloadQueue();
+      if (op.uid == null && user().id) op.uid = user().id;
       queue.push(op);
       await set('queue', queue);   // écrit sur l'appareil AVANT de confirmer à l'écran
     });
@@ -452,16 +462,109 @@
     return withLocal(url, clone(c.data));
   }
 
+  /* ── Connexion hors ligne ─────────────────────────────────────────── */
+  // Un employé qui s'est déjà connecté en ligne sur CET appareil peut rouvrir
+  // sa session sans Internet, avec le même mot de passe, pendant 3 jours au
+  // plus après sa dernière connexion en ligne. L'appareil ne garde qu'une
+  // empreinte lente du mot de passe (PBKDF2), jamais le mot de passe.
+  // Ses saisies ne partent au serveur que sous SA session en ligne : le serveur
+  // revérifie ses droits comme pour toute saisie, rien n'est cru sur parole.
+  const OFF_LOGIN_MAX = 3 * 86400e3, PBKDF2_ITER = 210000;
+  const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
+  async function pwdHash(pwd, saltHex, iter) {
+    const salt = new Uint8Array(saltHex.match(/../g).map((x) => parseInt(x, 16)));
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pwd), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+  }
+  const userKey = (name) => String(name || '').trim().toLowerCase();
+  async function saveAccounts() { await set('accounts', accounts).catch(() => {}); }
+  async function rememberPassword(username, pwd, uid) {
+    if (!crypto.subtle || !username || !pwd) return;
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const a = accounts[userKey(username)] || {};
+    Object.assign(a, { uid: uid || a.uid, salt, iter: PBKDF2_ITER, hash: await pwdHash(pwd, salt, PBKDF2_ITER), at: Date.now() });
+    if (!a.boot && a.uid) {
+      const c = await get('c:/api/bootstrap');
+      if (c && c.data && c.data.user && c.data.user.id === a.uid) a.boot = c.data;
+    }
+    accounts[userKey(username)] = a;
+    await saveAccounts();
+  }
+  async function forgetAccount(username) {
+    if (!accounts[userKey(username)]) return;
+    delete accounts[userKey(username)];
+    await saveAccounts();
+  }
+  function accountByUid(uid) { return Object.values(accounts).find((a) => a.uid === uid) || null; }
+  const offUser = () => (meta.offlineUid ? accountByUid(meta.offlineUid) : null);
+  async function offlineLogin(username, pwd) {
+    const a = accounts[userKey(username)];
+    const noNet = 'Pas de connexion Internet : seul un compte déjà connecté sur cet appareil peut s\'ouvrir hors ligne.';
+    if (!a || !a.hash || !a.boot) throw new Error(noNet);
+    if (Date.now() - a.at > OFF_LOGIN_MAX) throw new Error('Pas de connexion Internet, et la dernière connexion en ligne de ce compte date de plus de 3 jours : connectez-vous dès le retour du réseau.');
+    if (!crypto.subtle || await pwdHash(String(pwd || ''), a.salt, a.iter) !== a.hash) throw new Error('Identifiants incorrects');
+    meta.offlineUid = a.uid; meta.loggedOut = false;
+    await set('meta', meta).catch(() => {});
+    toastMsg('Session ouverte hors ligne : vos saisies partiront à votre prochaine connexion en ligne', 'ok');
+    return { user: clone(a.boot.user), offline: true };
+  }
+  // Retour du réseau pendant une session ouverte hors ligne : le serveur doit
+  // confirmer l'identité. Si l'appareil porte encore la session d'un autre
+  // compte (ou plus aucune), on repasse par l'écran de connexion.
+  let reconciling = false;
+  async function reconcile(raw) {
+    if (!meta.offlineUid || reconciling || !raw) return;
+    reconciling = true;
+    try {
+      let me = null;
+      try { me = await timed(raw, '/api/bootstrap', {}, 15000); }
+      catch (e) { if (isNetErr(e)) return; }
+      if (me && me.user && me.user.id === meta.offlineUid) {
+        meta.offlineUid = null; meta.userId = me.user.id;
+        await set('meta', meta).catch(() => {});
+        return sync();
+      }
+      meta.offlineUid = null; meta.loggedOut = true;
+      await set('meta', meta).catch(() => {});
+      await raw('/api/logout', { method: 'POST' }).catch(() => {});
+      toastMsg('Connexion rétablie : reconnectez-vous pour envoyer vos saisies', 'err');
+      setTimeout(() => location.reload(), 1500);
+    } finally { reconciling = false; }
+  }
+
   /* ── Point d'entrée de toutes les requêtes de l'appli ─────────────── */
   async function call(url, opts, raw) {
     await ready;
     const method = String((opts && opts.method) || 'GET').toUpperCase();
     if (/^\/api\/(login|logout|password|version)\b/.test(url)) {
-      try { return await raw(url, opts); }
-      catch (e) {
-        if (isNetErr(e) && /login/.test(url)) throw new Error('Pas de connexion Internet : se connecter demande Internet. Pendant une coupure, gardez la caisse connectée (ne vous déconnectez pas).');
+      let b = {};
+      try { b = opts && opts.body ? JSON.parse(opts.body) : {}; } catch (_) { b = {}; }
+      try {
+        const r = await raw(url, opts);
+        if (url === '/api/login' && r && r.user) {
+          meta.offlineUid = null; meta.loggedOut = false; await set('meta', meta).catch(() => {});
+          rememberPassword(b.username, b.password, r.user.id).catch(() => {});
+        }
+        if (url === '/api/password' && user().username) rememberPassword(user().username, b.password, user().id).catch(() => {});
+        return r;
+      } catch (e) {
+        if (isNetErr(e) && url === '/api/login') { setOnline(false); return offlineLogin(b.username, b.password); }
+        // Mot de passe refusé ou compte désactivé : l'appareil oublie ce compte.
+        if (url === '/api/login' && (e.status === 401 || e.status === 403)) forgetAccount(b.username).catch(() => {});
         throw e;
       }
+    }
+
+    // Session ouverte hors ligne : l'appli démarre avec les réglages gardés pour ce compte.
+    if (url === '/api/bootstrap' && method === 'GET') {
+      if (meta.loggedOut) {
+        // Déconnecté pendant la coupure : la session restée sur le serveur est fermée.
+        if (online) await raw('/api/logout', { method: 'POST' }).catch(() => {});
+        throw Object.assign(new Error('Non connecté'), { status: 401 });
+      }
+      const ou = offUser();
+      if (ou && (!online || reconciling)) return clone(ou.boot);
+      if (ou && online) { reconcile(raw); return clone(ou.boot); }
     }
 
     // Commande créée hors ligne puis envoyée : son numéro local renvoie vers le vrai.
@@ -529,25 +632,42 @@
   async function onBootstrap(data, raw) {
     if (!data || !data.user) return;
     if (meta.userId && meta.userId !== data.user.id) await clearReadCache();
-    meta.userId = data.user.id;
+    meta.userId = data.user.id; meta.loggedOut = false;
     await set('meta', meta).catch(() => {});
+    const a = accountByUid(data.user.id);
+    if (a) { a.boot = clone(data); a.at = Date.now(); await saveAccounts(); }
     authNeeded = false;
     setTimeout(() => { refreshSnapshot(raw).then(() => warm(raw, true)); sync(); render(); cacheShell(); }, 0);
   }
 
   /* ── Synchronisation ──────────────────────────────────────────────── */
+  // Saisies que la session actuelle peut envoyer : les siennes, sauf celles qui
+  // touchent une commande encore bloquée derrière la saisie d'un autre compte.
+  const orderKey = (op) => op.kind === 'order' ? op.id : (op.order_uuid || (op.order_id ? 'id:' + op.order_id : null));
+  function sendable() {
+    const held = new Set(), out = [];
+    const me = meta.offlineUid || meta.userId;
+    for (const op of queue) {
+      const k = orderKey(op);
+      const mine = op.uid == null || op.uid === me;
+      if (!mine || (k && held.has(k)) || (op.order_uuid && held.has(op.order_uuid))) { if (k) held.add(k); continue; }
+      out.push(op);
+    }
+    return out;
+  }
   let RAW = null;
   async function sync() {
     await ready;
     const raw = RAW || (typeof window.__rawApi === 'function' ? window.__rawApi : null);
-    if (!raw || syncing || !queue.length) return;
+    if (!raw || syncing || !queue.length || meta.offlineUid) return;
     syncing = true; render();
     const sent = [], notes = [], failed = [];
     try {
       await withLock('lp-sync', async () => {
         await reloadQueue();
         while (queue.length) {
-          const batch = queue.slice(0, 10);
+          const batch = sendable().slice(0, 10);
+          if (!batch.length) return;
           let res;
           try {
             res = await timed(raw, '/api/offline/sync', { method: 'POST',
@@ -664,8 +784,12 @@
   async function beforeLogout() {
     await ready;
     if (queue.length && !confirm(queue.length + ' saisie(s) hors ligne ne sont pas encore envoyées. Elles restent sur cet appareil et partiront à la prochaine connexion.\n\nSe déconnecter quand même ?')) return false;
-    await clearReadCache();
-    meta.userId = null; await set('meta', meta).catch(() => {});
+    // Hors ligne, la base locale reste : le compte suivant en a besoin pour travailler.
+    if (online && !meta.offlineUid) await clearReadCache();
+    else meta.loggedOut = true;
+    if (!online) meta.offlineUid = null;
+    else meta.userId = null;
+    await set('meta', meta).catch(() => {});
     return true;
   }
 
