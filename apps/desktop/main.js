@@ -52,19 +52,6 @@ function createWindow() {
   // Signale l'application Windows au serveur (statistiques / affichage), sans changer le reste.
   wc.setUserAgent(`${wc.getUserAgent()} LightPressingDesktop/${app.getVersion()}`);
 
-  wc.setWindowOpenHandler(({ url }) => {
-    // about:blank = fenêtre d'impression ouverte par l'app (rapports, récapitulatifs).
-    if (url === 'about:blank' || url === '' || isInternal(url)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.png') } };
-    }
-    openOutside(url);
-    return { action: 'deny' };
-  });
-  wc.on('will-navigate', (ev, url) => {
-    if (isInternal(url) || url.startsWith('file:')) return;
-    ev.preventDefault();
-    openOutside(url);
-  });
 
   // Aucun accès Internet ET l'application jamais ouverte sur ce PC : page d'attente locale.
   // (Une fois ouverte une première fois, le service worker de l'app prend le relais hors ligne.)
@@ -107,6 +94,23 @@ function setupUpdates() {
   check();
   setInterval(check, UPDATE_EVERY_MS);
 }
+
+// Toutes les fenêtres (principale et fenêtres d'impression) : seule l'app du pressing
+// s'affiche ici ; tout autre lien part dans le navigateur ou l'appli du système.
+app.on('web-contents-created', (_ev, wc) => {
+  wc.setWindowOpenHandler(({ url }) => {
+    // about:blank = fenêtre d'impression ouverte par l'app (rapports, récapitulatifs).
+    if (url === 'about:blank' || url === '' || isInternal(url)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.png') } };
+    }
+    openOutside(url);
+    return { action: 'deny' };
+  });
+  const guard = (ev, url) => { if (!isInternal(url)) { ev.preventDefault(); openOutside(url); } };
+  wc.on('will-navigate', guard);
+  wc.on('will-redirect', guard);
+  wc.on('will-attach-webview', (ev) => ev.preventDefault());
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

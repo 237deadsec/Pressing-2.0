@@ -21,10 +21,24 @@
     "appId": "cm.lightpressing.desktop",
     "productName": "Light Pressing",
     "copyright": "Light Pressing, Kribi",
-    "files": ["main.js", "preload.js", "offline.html", "build/icon.png"],
-    "directories": { "output": "dist" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
       "artifactName": "LightPressing-Setup.${ext}"
     },
@@ -36,6 +50,22 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Light Pressing"
     },
-    "publish": [{ "provider": "github", "owner": "237deadsec", "repo": "Pressing-2.0", "releaseType": "release" }]
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "237deadsec",
+        "repo": "Pressing-2.0",
+        "releaseType": "release"
+      }
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    }
   }
 }
