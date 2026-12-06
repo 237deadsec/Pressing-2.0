@@ -108,16 +108,34 @@
   // ── Installation ─────────────────────────────────────────────────
   let installEvt = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; renderBanners(); });
+  window.addEventListener('online', () => { if (me && offlineAt) refresh(true); });
   window.addEventListener('appinstalled', () => { installEvt = null; renderBanners(); toast('Application installée ✔'); });
 
   const pathToken = (location.pathname.match(/^\/client\/([\w-]{24})$/) || [])[1] || null;
-  let me = null, prev = new Map(), pushState = 'unknown', timer = null;
+  let me = null, prev = new Map(), pushState = 'unknown', timer = null, offlineAt = null;
+
+  // Dernier suivi reçu, gardé sur ce téléphone : sans connexion, le client
+  // revoit où en sont ses vêtements (avec l'heure de cette copie).
+  function saveLast(data) { store.set('pt_last', JSON.stringify({ at: Date.now(), data })); }
+  function loadLast() {
+    try {
+      const v = JSON.parse(store.get('pt_last') || 'null');
+      if (v && v.data && Array.isArray(v.data.orders) && (!pathToken || v.data.link === pathToken)) return v;
+    } catch { /* copie illisible */ }
+    return null;
+  }
 
   // ── Démarrage ────────────────────────────────────────────────────
   async function boot() {
     if (pathToken) store.set('pt_link', pathToken);
     const r = await api('GET', '/me').catch(() => null);
-    if (!r) return offline();
+    if (!r) {
+      const last = loadLast();
+      if (!last) return offline();
+      offlineAt = last.at;
+      return start(last.data, true);
+    }
+    offlineAt = null;
     if (r.ok && (!pathToken || r.data.link === pathToken)) return start(r.data);
     if (pathToken) return confirmView(pathToken);
     const saved = store.get('pt_link');
@@ -186,8 +204,9 @@
   }
 
   // ── Tableau de bord ──────────────────────────────────────────────
-  function start(data) {
+  function start(data, fromCopy) {
     me = data;
+    if (!fromCopy) saveLast(data);
     store.set('pt_link', data.link);
     if (!pathToken || pathToken !== data.link) history.replaceState(null, '', '/client/' + data.link + location.hash);
     prev = new Map(data.orders.map((o) => [o.code, stateKey(o)]));
@@ -203,9 +222,17 @@
     if (btn) btn.classList.add('pt-busy');
     const r = await api('GET', '/me').catch(() => null);
     if (btn) btn.classList.remove('pt-busy');
-    if (!r) { if (manual) toast('Pas de connexion internet'); return; }
-    if (r.status === 401) { clearInterval(timer); return boot(); }
+    if (!r) {
+      if (manual) toast('Pas de connexion internet');
+      if (!offlineAt) { offlineAt = Date.now(); renderBanners(); }
+      return;
+    }
+    if (r.status === 401) { clearInterval(timer); offlineAt = null; return boot(); }
     if (!r.ok) return;
+    const wasOffline = !!offlineAt;
+    offlineAt = null;
+    saveLast(r.data);
+    if (wasOffline) renderBanners();
     const changed = [];
     for (const o of r.data.orders) {
       const before = prev.get(o.code);
@@ -326,6 +353,10 @@
     const box = document.getElementById('pt-banners');
     if (!box || !me) return;
     let html = '';
+    if (offlineAt) {
+      const t = new Date(offlineAt).toLocaleString('fr-FR', { timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      html += banner('wifi', 'Pas de connexion', `Suivi affiché tel qu’au ${t}. Il se met à jour tout seul au retour du réseau.`, 'pt-retry-net', 'Réessayer');
+    }
     const iosNeedsInstall = isIOS() && !isStandalone();
     if (me.push.enabled && pushState !== 'on' && pushState !== 'denied') {
       if (iosNeedsInstall) {
@@ -342,6 +373,7 @@
     }
     box.innerHTML = html;
     const on = document.getElementById('pt-push-on'); if (on) on.onclick = enablePush;
+    const rn = document.getElementById('pt-retry-net'); if (rn) rn.onclick = () => refresh(true);
     const inst = document.getElementById('pt-install'); if (inst) inst.onclick = async () => { const e = installEvt; installEvt = null; e.prompt(); await e.userChoice.catch(() => null); renderBanners(); };
     document.querySelectorAll('#pt-ios-help').forEach((b) => { b.onclick = iosSheet; });
   }
@@ -408,6 +440,7 @@
     if (sub) await sub.unsubscribe().catch(() => null);
     clearInterval(timer);
     me = null;
+    store.set('pt_last', null);
     // On garde le lien : il faudra seulement reconfirmer le numéro.
     if (store.get('pt_link')) location.replace('/client/' + store.get('pt_link')); else noLinkView();
   }
