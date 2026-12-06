@@ -288,6 +288,17 @@ async function initDBUnlocked() {
 
   // P4.0 — clôtures du jour : une par jour, jamais modifiée. Chaque paiement
   // et chaque dépense est rattaché à une seule clôture (closing_day).
+  // Mode hors ligne, saisies ajoutées en décembre 2026 : dépense et crédit
+  // d'abonnement saisis sans Internet, rejoués une seule fois.
+  await addColumn('expenses', 'client_uuid', 'TEXT UNIQUE');
+  if (await createTable('subscription_uses', `CREATE TABLE subscription_uses(
+    client_uuid TEXT PRIMARY KEY,
+    subscription_id INTEGER NOT NULL REFERENCES subscriptions(id),
+    quantity INTEGER NOT NULL,
+    used_at TEXT NOT NULL,
+    used_by TEXT
+  )`)) await q('ALTER TABLE subscription_uses ENABLE ROW LEVEL SECURITY');
+
   await createTable('cash_closings', `CREATE TABLE cash_closings(
     id SERIAL PRIMARY KEY, day TEXT NOT NULL UNIQUE,
     expected_cash INTEGER NOT NULL, counted_cash INTEGER NOT NULL CHECK(counted_cash >= 0),

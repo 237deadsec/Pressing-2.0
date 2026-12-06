@@ -157,8 +157,11 @@ router.get('/links', auth('orders.view'), async (req, res) => {
 });
 
 /* POST /links/:clientId/sent — le lien a été envoyé (WhatsApp ouvert depuis la caisse) */
+async function markLinkSent(clientId, at) {
+  return q1('UPDATE clients SET portal_sent_at = $1 WHERE id = $2 RETURNING id', [(at || new Date()).toISOString(), +clientId]);
+}
 router.post('/links/:clientId/sent', auth('orders.view'), async (req, res) => {
-  const c = await q1('UPDATE clients SET portal_sent_at = $1 WHERE id = $2 RETURNING id', [new Date().toISOString(), +req.params.clientId]);
+  const c = await markLinkSent(req.params.clientId);
   if (!c) return fail(res, 'Client introuvable', 404);
   res.json({ ok: true });
 });
@@ -206,3 +209,4 @@ router.post('/run', auth('settings.manage'), async (req, res) => {
 module.exports = router;
 module.exports.maybeRunAutoReminders = maybeRunAutoReminders;
 module.exports.runAutoReminders = runAutoReminders;
+module.exports.markLinkSent = markLinkSent;

@@ -21,18 +21,53 @@ router.get('/', auth('clients.view'), async (req, res) => {
 });
 
 /* POST / — create client */
-router.post('/', auth('clients.create'), async (req, res) => {
-  const { name, phone, email, address, notes } = req.body;
-  if (!name || !name.trim()) return fail(res, 'Nom requis');
-  const exists = await q1('SELECT id FROM clients WHERE lower(name)=lower($1) AND phone=$2', [name.trim(), (phone||'').trim()]);
-  if (exists) return fail(res, 'Ce client existe déjà');
+/* Création d'une fiche client. Partagée avec la synchronisation hors ligne :
+   une fiche identique (même nom, même numéro) est renvoyée telle quelle quand
+   la saisie vient d'une coupure, au lieu d'être refusée. */
+async function createClient(user, b, off = {}) {
+  const { OpError } = require('./orders');
+  const name = String(b.name || '').trim();
+  if (!name) throw new OpError('Nom requis');
+  const phone = String(b.phone || '').trim();
+  const exists = await q1('SELECT id,name,phone,email,address,notes FROM clients WHERE lower(name)=lower($1) AND phone=$2', [name, phone]);
+  if (exists) {
+    if (off.at) return { client: exists, duplicate: true };
+    throw new OpError('Ce client existe déjà');
+  }
   const c = await q1(
     'INSERT INTO clients(name,phone,email,address,notes) VALUES($1,$2,$3,$4,$5) RETURNING id,name,phone,email,address,notes',
-    [name.trim(), (phone||'').trim(), (email||'').trim(), (address||'').trim(), (notes||'').trim()]
+    [name.slice(0, 100), phone.slice(0, 40), String(b.email || '').trim().slice(0, 200), String(b.address || '').trim().slice(0, 300), String(b.notes || '').trim().slice(0, 1000)]
   );
-  logActivity(req.user, 'create_client', 'client', c.id, c.name);
-  res.json(c);
-});
+  logActivity(user, 'create_client', 'client', c.id, c.name + (off.at ? ' (saisi hors ligne)' : ''));
+  return { client: c, duplicate: false };
+}
+
+async function updateClient(user, id, b, off = {}) {
+  const { OpError } = require('./orders');
+  if (!id) throw new OpError('ID invalide');
+  const name = String(b.name || '').trim();
+  if (!name) throw new OpError('Nom requis');
+  const updated = await q1(
+    `UPDATE clients SET name=$1, phone=$2, email=$3, address=$4, notes=$5 WHERE id=$6 RETURNING id,name,phone,email,address,notes`,
+    [name.slice(0, 100), String(b.phone || '').trim().slice(0, 40), String(b.email || '').trim().slice(0, 200), String(b.address || '').trim().slice(0, 300), String(b.notes || '').trim().slice(0, 1000), id]
+  );
+  if (!updated) throw new OpError('Client introuvable', 404);
+  logActivity(user, 'update_client', 'client', id, updated.name + (off.at ? ' (saisi hors ligne)' : ''));
+  return updated;
+}
+
+const opRoute = (fn) => async (req, res) => {
+  try { await fn(req, res); }
+  catch (e) {
+    const { OpError } = require('./orders');
+    if (e instanceof OpError) return fail(res, e.message, e.status);
+    throw e;
+  }
+};
+
+router.post('/', auth('clients.create'), opRoute(async (req, res) => {
+  res.json((await createClient(req.user, req.body || {})).client);
+}));
 
 /* GET /search — autocomplete */
 router.get('/search', auth(), async (req, res) => {
@@ -92,35 +127,54 @@ router.get('/:id/statement', auth('clients.view'), async (req, res) => {
    Une seule transaction, commandes verrouillées : deux caisses en même temps
    ne peuvent pas dépasser le dû. Un paiement par commande touchée, donc la
    caisse et la clôture du jour le voient comme tout autre encaissement. */
-router.post('/:id/pay', auth('payments.create'), async (req, res) => {
-  const id = parseInt(req.params.id);
-  const method = req.body?.method;
-  const amount = Math.round(+req.body?.amount);
-  if (!PAYMENT_METHODS.includes(method)) return fail(res, 'Mode de règlement invalide');
-  if (!(amount > 0)) return fail(res, 'Montant invalide');
+/* Règlement global d'un client. Partagé avec la synchronisation hors ligne :
+   off.uuid rend le rejeu sans doublon (identifiant porté par le premier
+   paiement créé), off.at garde l'heure réelle, et un montant reçu pendant une
+   coupure n'est jamais refusé : il est ramené au dû, avec un avertissement. */
+async function payClient(user, id, rawAmount, method, off = {}) {
+  const { OpError, offlineTime, warnClosedDay, UUID_RE } = require('./orders');
+  const amount = Math.round(+rawAmount);
+  if (!PAYMENT_METHODS.includes(method)) throw new OpError('Mode de règlement invalide');
+  if (!(amount > 0)) throw new OpError('Montant invalide');
+  const uuid = UUID_RE.test(off.uuid || '') ? off.uuid : null;
+  const dupOf = async () => {
+    const ex = uuid && await q1('SELECT 1 FROM payments WHERE client_uuid=$1', [uuid]);
+    return ex ? { ok: true, amount, applied: [], duplicate: true, warnings: [] } : null;
+  };
+  const d0 = await dupOf();
+  if (d0) return d0;
+  const warnings = [];
+  const at = off.at ? offlineTime(off.at) : null;
+  if (off.at && !at) throw new OpError('Date du paiement invalide : ni dans le futur, ni plus de 7 jours en arrière');
+  await warnClosedDay(at, warnings);
   const db = await pool.connect();
   const applied = [];
-  let client;
+  let client, taken = amount;
   try {
     await db.query('BEGIN');
     client = (await db.query('SELECT id, name FROM clients WHERE id=$1', [id])).rows[0];
-    if (!client) { await db.query('ROLLBACK'); return fail(res, 'Client introuvable', 404); }
+    if (!client) throw new OpError('Client introuvable', 404);
     const orders = (await db.query(`SELECT id, code, total, kind FROM orders
       WHERE client_id=$1 AND status<>'annule' ORDER BY day, id FOR UPDATE`, [id])).rows;
     const paid = new Map((await db.query(`SELECT order_id, SUM(amount)::int t FROM payments
       WHERE order_id = ANY($1) GROUP BY order_id`, [orders.map(o => o.id)])).rows.map(r => [r.order_id, r.t]));
     const due = orders.reduce((s, o) => s + Math.max(0, o.total - (paid.get(o.id) || 0)), 0);
-    if (due <= 0) { await db.query('ROLLBACK'); return fail(res, 'Ce client ne doit rien'); }
-    if (amount > due) { await db.query('ROLLBACK'); return fail(res, `Montant supérieur au dû (${due} FCFA)`); }
-    let left = amount;
-    const now = new Date().toISOString();
+    if (due <= 0) throw new OpError(off.at ? 'Ce client ne doit plus rien (déjà réglé ailleurs) : rendez la somme reçue' : 'Ce client ne doit rien');
+    if (amount > due) {
+      if (!off.at) throw new OpError(`Montant supérieur au dû (${due} FCFA)`);
+      taken = due;
+      warnings.push(`Seuls ${due} F sur ${amount} F ont été enregistrés (le client avait déjà réglé une partie) : vérifiez la caisse`);
+    }
+    let left = taken, first = true;
+    const now = (at || new Date()).toISOString();
     for (const o of orders) {
       if (left <= 0) break;
       const bal = o.total - (paid.get(o.id) || 0);
       if (bal <= 0) continue;
       const part = Math.min(bal, left);
-      await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by) VALUES($1,$2,$3,$4,$5)',
-        [o.id, part, method, now, req.user.username]);
+      await db.query('INSERT INTO payments(order_id,amount,method,created_at,created_by,client_uuid,entered_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
+        [o.id, part, method, now, user.username, first ? uuid : null, at ? new Date().toISOString() : null]);
+      first = false;
       // Commande encaissée : sa facture existe tout de suite (rien pour une dette du cahier).
       const invoice_no = await issueInvoice(db, o.id, now);
       applied.push({ order_id: o.id, code: o.code, amount: part, kind: o.kind, invoice_no: invoice_no || null });
@@ -129,12 +183,18 @@ router.post('/:id/pay', auth('payments.create'), async (req, res) => {
     await db.query('COMMIT');
   } catch (e) {
     await db.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505' && uuid) { const d = await dupOf(); if (d) return d; }
     throw e;
   } finally { db.release(); }
   for (const a of applied)
-    logActivity(req.user, 'payment', 'order', a.order_id, `${a.code} — ${a.amount} FCFA (${method}) — règlement client ${client.name}`);
-  res.json({ ok: true, amount, applied });
-});
+    logActivity(user, 'payment', 'order', a.order_id, `${a.code} — ${a.amount} FCFA (${method}) — règlement client ${client.name}${at ? ' (saisi hors ligne)' : ''}`);
+  return { ok: true, amount: taken, applied, duplicate: false, warnings, client };
+}
+
+router.post('/:id/pay', auth('payments.create'), opRoute(async (req, res) => {
+  const r = await payClient(req.user, parseInt(req.params.id), req.body?.amount, req.body?.method, { uuid: req.body?.client_uuid });
+  res.json({ ok: true, amount: r.amount, applied: r.applied });
+}));
 
 /* GET /:id/subscriptions — client subscriptions */
 router.get('/:id/subscriptions', auth('clients.view', 'subscriptions.view', 'subscriptions.use'), async (req, res) => {
@@ -143,19 +203,9 @@ router.get('/:id/subscriptions', auth('clients.view', 'subscriptions.view', 'sub
 });
 
 /* PUT /:id — update client */
-router.put('/:id', auth('clients.edit'), async (req, res) => {
-  const id = parseInt(req.params.id);
-  if (!id) return fail(res, 'ID invalide');
-  const { name, phone, email, address, notes } = req.body;
-  if (!name || !name.trim()) return fail(res, 'Nom requis');
-  const updated = await q1(
-    `UPDATE clients SET name=$1, phone=$2, email=$3, address=$4, notes=$5 WHERE id=$6 RETURNING id,name,phone,email,address,notes`,
-    [name.trim(), (phone||'').trim(), (email||'').trim(), (address||'').trim(), (notes||'').trim(), id]
-  );
-  if (!updated) return fail(res, 'Client introuvable', 404);
-  logActivity(req.user, 'update_client', 'client', id, updated.name);
-  res.json(updated);
-});
+router.put('/:id', auth('clients.edit'), opRoute(async (req, res) => {
+  res.json(await updateClient(req.user, parseInt(req.params.id), req.body || {}));
+}));
 
 /* ── Espace client : lien personnel ─────────────────────────────
    GET    /:id/portal-link → { url, created } (crée le lien s'il manque)
@@ -201,3 +251,4 @@ router.delete('/:id/portal-link', auth('clients.edit'), async (req, res) => {
 });
 
 module.exports = router;
+Object.assign(module.exports, { createClient, updateClient, payClient });

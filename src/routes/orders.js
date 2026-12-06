@@ -490,35 +490,43 @@ async function changeOrderStatus(user, orderId, st, rawNote, off = {}) {
  * reste « traitement » ; l'étape est notée dans l'historique (new_status
  * « repassage ») pour le suivi du client.
  */
-async function advanceStage(user, orderId) {
+async function advanceStage(user, orderId, off = {}) {
   if (!hasPermission(user.role, 'orders.status')) throw new OpError('Changement d\'étape non autorisé pour votre rôle', 403);
+  const uuid = UUID_RE.test(off.uuid || '') ? off.uuid : null;
+  if (uuid) {
+    const ex = await q1('SELECT order_id FROM status_history WHERE client_uuid=$1', [uuid]);
+    if (ex) return { order: await orderWithPayments(ex.order_id), duplicate: true };
+  }
   const o = await orderWithPayments(orderId);
   if (!o) throw new OpError('Commande introuvable', 404);
+  // Hors ligne, deux appareils ont pu marquer le même détachage : déjà fait = rien à faire.
+  if (uuid && o.service === 'repassage' && o.stage === 'repassage') return { order: o, duplicate: true };
   if (o.service !== 'repassage' || o.status !== 'traitement' || o.stage !== 'detachage')
     throw new OpError('Cette commande n\'est pas au détachage');
-  const now = new Date().toISOString();
+  const at = off.at ? offlineTime(off.at) : null;
+  const now = (at || new Date()).toISOString();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const r = await client.query("UPDATE orders SET stage='repassage' WHERE id=$1 AND stage='detachage' RETURNING id", [o.id]);
-    if (!r.rowCount) { await client.query('ROLLBACK'); return orderWithPayments(o.id); }
-    await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note) VALUES($1,$2,$3,$4,$5,$6)',
-      [o.id, 'traitement', 'repassage', now, user.username, 'Détachage terminé']);
+    if (!r.rowCount) { await client.query('ROLLBACK'); return { order: await orderWithPayments(o.id), duplicate: true }; }
+    await client.query('INSERT INTO status_history(order_id,old_status,new_status,changed_at,changed_by,note,client_uuid) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [o.id, 'traitement', 'repassage', now, user.username, 'Détachage terminé' + (uuid ? ' (saisi hors ligne)' : ''), uuid]);
     await client.query('COMMIT');
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
   } finally { client.release(); }
   logActivity(user, 'status_change', 'order', o.id, `${o.code} : détachage → repassage`);
-  await portal.notifyStatus({ ...o, stage: 'repassage' }, 'traitement');
-  return orderWithPayments(o.id);
+  if (!at || freshEnough(at)) await portal.notifyStatus({ ...o, stage: 'repassage' }, 'traitement');
+  return { order: await orderWithPayments(o.id), duplicate: false };
 }
 
 // PUT /api/orders/:id/stage — repassage : détachage terminé
 router.put('/:id/stage', auth('orders.status'), async (req, res) => {
   try {
     if (req.body?.stage !== 'repassage') return fail(res, 'Étape invalide');
-    res.json(await withPortal(req, await advanceStage(req.user, +req.params.id)));
+    res.json(await withPortal(req, (await advanceStage(req.user, +req.params.id)).order));
   } catch (e) {
     if (e instanceof OpError) return fail(res, e.message, e.status);
     throw e;
